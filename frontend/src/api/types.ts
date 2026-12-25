@@ -1,0 +1,55 @@
+export type TierCode = 'VIP' | 'FRONT_ROW' | 'GA';
+
+export interface ConcertEvent {
+  id: string;
+  name: string;
+  venue: string;
+  startsAt: string;
+  /** The venue's IANA time zone, such as Asia/Tokyo. */
+  timeZone: string;
+}
+
+export interface TierAvailability {
+  code: TierCode;
+  priceCents: number;
+  isNumbered: boolean;
+  available: number;
+  total: number;
+}
+
+export interface Ticket {
+  id: number;
+  rowLabel: string;
+  seatNo: number;
+}
+
+export interface OrderItem {
+  tier: TierCode;
+  quantity: number;
+}
+
+export interface BookingItem extends OrderItem {
+  unitPriceCents: number;
+  seatedTogether: boolean | null;
+  tickets: Ticket[];
+}
+
+export interface Booking {
+  id: string;
+  eventId: string;
+  status: 'held' | 'confirmed' | 'expired' | 'cancelled';
+  totalCents: number;
+  expiresAt: string;
+  serverTime: string;
+  items: BookingItem[];
+}
+
+export interface Payment {
+  id: string;
+  status: 'processing' | 'succeeded' | 'failed' | 'refunded';
+}
+
+export interface BookingWithPayment {
+  booking: Booking;
+  payment: Payment | null;
+}

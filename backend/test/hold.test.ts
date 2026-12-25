@@ -153,18 +153,14 @@ describe('POST /api/bookings', () => {
     const first = await hold([{ tier: 'VIP', quantity: 2 }], { eventId: events[0].id });
     const second = await hold([{ tier: 'VIP', quantity: 2 }], { eventId: events[1].id });
     expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
-    // Each concert has its own seats, so both orders can get A-1 and A-2.
-    const seats = (r: typeof first) =>
-      r
-        .json()
-        .booking.items[0].tickets.map(
-          (t: { rowLabel: string; seatNo: number }) => t.rowLabel + t.seatNo,
-        );
-    expect(seats(first)).toEqual(['A1', 'A2']);
-    expect(seats(second)).toEqual(['A1', 'A2']);
-    expect(first.json().booking.items[0].tickets[0].id).not.toBe(
-      second.json().booking.items[0].tickets[0].id,
-    );
+    // Which empty row an order gets is random, so check the seats are together, not their numbers.
+    const [a, b] = [first, second].map((r) => r.json().booking.items[0].tickets);
+    for (const tickets of [a, b]) {
+      expect(tickets).toHaveLength(2);
+      expect(isTogether(tickets)).toBe(true);
+    }
+    const ids = [...a, ...b].map((t: { id: number }) => t.id);
+    expect(new Set(ids).size).toBe(4);
   });
 
   it('holds nothing when part of the order is sold out', async () => {

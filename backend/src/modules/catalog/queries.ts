@@ -1,6 +1,6 @@
 import type { Db } from '../../shared/db.js';
 import { AppError } from '../../shared/errors.js';
-import type { TierCode } from '../../shared/types.js';
+import type { Ticket, TierCode } from '../../shared/types.js';
 import { isUuid } from '../../shared/uuid.js';
 
 export interface EventSummary {
@@ -23,12 +23,6 @@ export interface TierAvailability extends Tier {
   /** Reserved but not paid for, so these may come back on sale. */
   held: number;
   total: number;
-}
-
-export interface AvailableTicket {
-  id: number;
-  rowLabel: string;
-  seatNo: number;
 }
 
 export async function listEvents(db: Db): Promise<EventSummary[]> {
@@ -74,9 +68,9 @@ export async function listAvailableTickets(
   db: Db,
   eventId: string,
   tier: TierCode,
-): Promise<AvailableTicket[]> {
+): Promise<Ticket[]> {
   await getTiers(db, eventId);
-  const { rows } = await db.query<AvailableTicket>(
+  const { rows } = await db.query<Ticket>(
     `SELECT id, row_label AS "rowLabel", seat_no AS "seatNo"
      FROM tickets WHERE event_id = $1 AND tier_code = $2 AND status = 'available'
      ORDER BY row_label, seat_no`,

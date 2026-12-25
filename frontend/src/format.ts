@@ -1,9 +1,15 @@
-import type { Booking, Ticket, TierCode } from './api/types';
+import type { Booking, ConcertEvent, Ticket, TierCode } from './api/types';
 
 export const TIER_NAMES: Record<TierCode, string> = {
   VIP: 'VIP',
   FRONT_ROW: 'Front Row',
   GA: 'General Admission',
+};
+
+export const TIER_DETAILS: Record<TierCode, string> = {
+  VIP: 'Reserved seat with the best view',
+  FRONT_ROW: 'Reserved seat close to the stage',
+  GA: 'Standing, no reserved seat',
 };
 
 const usd = new Intl.NumberFormat('en-US', {
@@ -30,6 +36,10 @@ export function formatEventTime(iso: string, timeZone?: string): string {
   }).format(new Date(iso));
 }
 
+/** True when the buyer's clock and the venue's show the same time, so one time is enough. */
+export const isSameTimeAtVenue = ({ startsAt, timeZone }: ConcertEvent) =>
+  formatEventTime(startsAt) === formatEventTime(startsAt, timeZone);
+
 /** Time left, such as 3:42. */
 export const formatTimeLeft = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -38,12 +48,6 @@ export const seatName = (ticket: Ticket) => `${ticket.rowLabel}-${ticket.seatNo}
 
 export const bookingReference = (booking: Booking) => booking.id.slice(0, 8).toUpperCase();
 
-/** One part of a date, such as the month, in the buyer's own language, and their time zone unless one is given. */
-export const formatDatePart = (iso: string, part: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(undefined, part).format(new Date(iso));
-
-export const TIER_DETAILS: Record<TierCode, string> = {
-  VIP: 'Reserved seat with the best view',
-  FRONT_ROW: 'Reserved seat close to the stage',
-  GA: 'Standing, no reserved seat',
-};
+/** The chosen parts of a date, in the buyer's own language, and their time zone unless one is given. */
+export const formatDate = (iso: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(undefined, options).format(new Date(iso));

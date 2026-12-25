@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { api } from '../api/client';
 import type { Booking, ConcertEvent } from '../api/types';
 import { bookingReference, formatEventTime, formatPrice, seatName, TIER_NAMES } from '../format';
+import { useLoad } from '../hooks/useLoad';
 import { Notice } from './Notice';
 import { PrintTicket } from './PrintTicket';
 
@@ -20,33 +21,18 @@ interface MyBookingsProps {
 }
 
 export function MyBookings({ userId, events }: MyBookingsProps) {
-  const [bookings, setBookings] = useState<Booking[] | null>(null);
-  const [hasError, setHasError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const loadBookings = useCallback(() => api.bookings(userId), [userId]);
+  const { data, hasError, reload } = useLoad(loadBookings);
   const [isClearing, setIsClearing] = useState(false);
   const [hasClearError, setHasClearError] = useState(false);
-
-  useEffect(() => {
-    let isCurrent = true;
-    api.bookings(userId).then(
-      (result) => {
-        if (!isCurrent) return;
-        setBookings(result.bookings);
-        setHasError(false);
-      },
-      () => isCurrent && setHasError(true),
-    );
-    return () => {
-      isCurrent = false;
-    };
-  }, [userId, attempt]);
+  const bookings = data?.bookings;
 
   async function clearHistory(): Promise<void> {
     setIsClearing(true);
     setHasClearError(false);
     try {
       await api.clearHistory(userId);
-      setAttempt((n) => n + 1);
+      reload();
     } catch {
       setHasClearError(true);
     } finally {
@@ -71,7 +57,7 @@ export function MyBookings({ userId, events }: MyBookingsProps) {
       </div>
       {hasClearError && <Notice>We couldn't clear your history. Please try again.</Notice>}
       {hasError && (
-        <Notice action={{ label: 'Try again', onClick: () => setAttempt((n) => n + 1) }}>
+        <Notice action={{ label: 'Try again', onClick: reload }}>
           We couldn't load your bookings.
         </Notice>
       )}

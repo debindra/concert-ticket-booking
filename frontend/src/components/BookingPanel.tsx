@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Booking, ConcertEvent, Payment } from '../api/types';
+import type { Booking, ConcertEvent, Payment, PaymentOutcome } from '../api/types';
 import { bookingReference, formatEventTime, formatPrice, formatTimeLeft } from '../format';
 import { useCountdown } from '../hooks/useCountdown';
 import type { Message } from '../messages';
@@ -19,7 +19,7 @@ interface BookingPanelProps {
   isCancelling: boolean;
   progress: string | null;
   message: Message | null;
-  onPay: (simulate: 'success' | 'failure') => void;
+  onPay: (simulate: PaymentOutcome) => void;
   onCancel: () => void;
   onClose: () => void;
 }
@@ -35,7 +35,7 @@ export function BookingPanel(props: BookingPanelProps) {
   // Do not say that the hold ended while a payment may still succeed. The server decides that.
   const isUndecided = isPaying || isPaymentUnknown;
   if (booking.status !== 'held' || (secondsLeft === 0 && !isUndecided)) {
-    return <Ended isRefunded={payment?.status === 'refunded'} onClose={onClose} />;
+    return <Ended reason={endReason(booking, payment)} onClose={onClose} />;
   }
   return <Held {...props} secondsLeft={secondsLeft} />;
 }
@@ -51,7 +51,7 @@ function Held({
   onCancel,
   secondsLeft,
 }: BookingPanelProps & { secondsLeft: number }) {
-  const [simulate, setSimulate] = useState<'success' | 'failure'>('success');
+  const [simulate, setSimulate] = useState<PaymentOutcome>('success');
   const isBusy = isPaying || isCancelling;
   const isLastMinute = secondsLeft <= WARNING_SECONDS;
   const time = formatTimeLeft(secondsLeft);
@@ -174,18 +174,38 @@ function Confirmed({ event, booking, onClose }: ConfirmedProps) {
   );
 }
 
-function Ended({ isRefunded, onClose }: { isRefunded: boolean; onClose: () => void }) {
+type EndReason = 'refunded' | 'cancelled' | 'timeRanOut';
+
+/** A booking may still say "held" here, when its time ran out but the server has not released it. */
+function endReason(booking: Booking, payment: Payment | null): EndReason {
+  if (payment?.status === 'refunded') return 'refunded';
+  return booking.status === 'cancelled' ? 'cancelled' : 'timeRanOut';
+}
+
+const END_MESSAGES: Record<EndReason, { heading: string; text: string }> = {
+  refunded: {
+    heading: 'Your time ran out',
+    text: 'Your payment arrived after your time ran out, so we refunded you.',
+  },
+  cancelled: {
+    heading: 'Order cancelled',
+    text: 'This order was cancelled and its tickets were released. You were not charged.',
+  },
+  timeRanOut: {
+    heading: 'Your time ran out',
+    text: 'Your tickets were released so other people can buy them. You were not charged.',
+  },
+};
+
+function Ended({ reason, onClose }: { reason: EndReason; onClose: () => void }) {
+  const { heading, text } = END_MESSAGES[reason];
   return (
     <section aria-label="Your booking" className="stub stub-ended">
       <div className="stub-band">
-        <FocusedHeading>Your time ran out</FocusedHeading>
+        <FocusedHeading>{heading}</FocusedHeading>
       </div>
       <div className="stub-body">
-        <p>
-          {isRefunded
-            ? 'Your payment arrived after your time ran out, so we refunded you.'
-            : 'Your tickets were released so other people can buy them. You were not charged.'}
-        </p>
+        <p>{text}</p>
         <button type="button" className="button-primary" onClick={onClose}>
           Choose tickets again
         </button>

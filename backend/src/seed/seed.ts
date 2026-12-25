@@ -1,5 +1,5 @@
-import { withTransaction, type Pool, type Tx } from './db.js';
-import type { TierCode } from './types.js';
+import { withTransaction, type Pool, type Tx } from '../shared/db.js';
+import type { TierCode } from '../shared/types.js';
 
 export const DEMO_EVENT_ID = '5b0c1f5e-7c1b-4d43-9a53-0d6f3f0c2a11';
 
@@ -11,7 +11,7 @@ interface TierSeed {
   seatsPerRow: number;
 }
 
-export interface ConcertSeed {
+export interface EventSeed {
   id: string;
   name: string;
   venue: string;
@@ -26,7 +26,7 @@ const TIERS: TierSeed[] = [
 ];
 
 /** Concerts around the world. Every one has the same tiers, prices and stock. */
-const EVENTS: ConcertSeed[] = [
+const EVENTS: EventSeed[] = [
   {
     id: DEMO_EVENT_ID,
     name: 'Neon Nights Live',
@@ -60,12 +60,12 @@ const EVENTS: ConcertSeed[] = [
 /** Creates the concerts. Running it again changes nothing, so existing bookings are safe. */
 export async function seed(pool: Pool): Promise<void> {
   await withTransaction(pool, async (tx) => {
-    for (const event of EVENTS) await createConcert(tx, event);
+    for (const event of EVENTS) await createEvent(tx, event);
   });
 }
 
 /** Creates a concert with all its tickets on sale, or does nothing if it exists. */
-export async function createConcert(tx: Tx, event: ConcertSeed): Promise<void> {
+export async function createEvent(tx: Tx, event: EventSeed): Promise<void> {
   await tx.query(
     `INSERT INTO events (id, name, venue, starts_at, time_zone) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT DO NOTHING`,

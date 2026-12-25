@@ -1,5 +1,5 @@
-import { loadConfig } from './config.js';
-import { createPool } from './db.js';
+import { loadConfig } from '../shared/config.js';
+import { createPool } from '../shared/db.js';
 import { seedDemoSales } from './demo-sales.js';
 import { seed } from './seed.js';
 

@@ -1,5 +1,5 @@
 import type { ConcertEvent } from '../api/types';
-import { formatDatePart } from '../format';
+import { formatDate } from '../format';
 
 interface DateBlockProps {
   event: ConcertEvent;
@@ -11,9 +11,9 @@ interface DateBlockProps {
 export function DateBlock({ event: { startsAt, timeZone }, showYear = false }: DateBlockProps) {
   return (
     <div className="date-block" aria-hidden="true">
-      <span>{formatDatePart(startsAt, { month: 'short', timeZone })}</span>
-      <strong>{formatDatePart(startsAt, { day: 'numeric', timeZone })}</strong>
-      {showYear && <small>{formatDatePart(startsAt, { year: 'numeric', timeZone })}</small>}
+      <span>{formatDate(startsAt, { month: 'short', timeZone })}</span>
+      <strong>{formatDate(startsAt, { day: 'numeric', timeZone })}</strong>
+      {showYear && <small>{formatDate(startsAt, { year: 'numeric', timeZone })}</small>}
     </div>
   );
 }

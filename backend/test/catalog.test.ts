@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { DEMO_EVENT_ID } from '../src/shared/seed.js';
+import { DEMO_EVENT_ID } from '../src/seed/seed.js';
 import { resetDb, testConfig, testPool } from './helpers.js';
 
 const EVENT_URL = `/api/events/${DEMO_EVENT_ID}`;

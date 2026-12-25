@@ -14,11 +14,15 @@ export function paymentRoutes(app: FastifyInstance, deps: PaymentDeps): void {
     '/api/bookings/:id/payment',
     { schema: { body: paymentBody } },
     (request) =>
-      payBooking(deps, {
-        userId: requireUserId(request),
-        bookingId: request.params.id,
-        idempotencyKey: requireIdempotencyKey(request),
-        simulate: request.body.simulate,
-      }),
+      payBooking(
+        deps,
+        {
+          userId: requireUserId(request),
+          bookingId: request.params.id,
+          idempotencyKey: requireIdempotencyKey(request),
+          simulate: request.body.simulate,
+        },
+        (error) => request.log.error(error, 'The result of a charge is unknown'),
+      ),
   );
 }

@@ -1,7 +1,7 @@
 import type { Db } from '../../shared/db.js';
-import type { TierCode } from '../../shared/types.js';
+import type { Ticket, TierCode } from '../../shared/types.js';
 import { isTogether } from './allocate.js';
-import type { BookingItemView, BookingView, Ticket } from './types.js';
+import type { BookingItemView, BookingView } from './types.js';
 
 type BookingFields = Omit<BookingView, 'items'>;
 type ItemFields = Omit<BookingItemView, 'seatedTogether' | 'tickets'> & { isNumbered: boolean };

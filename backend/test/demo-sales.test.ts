@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { releaseExpired } from '../src/modules/booking/index.js';
-import { seedDemoSales } from '../src/shared/demo-sales.js';
+import { seedDemoSales } from '../src/seed/demo-sales.js';
 import { countRows, hold, resetDb, testConfig, testPool } from './helpers.js';
 
 /** What is left of a concert, as [available, held] for VIP, Front Row and GA. */

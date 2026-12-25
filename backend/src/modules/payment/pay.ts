@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { withTransaction, type Pool } from '../../shared/db.js';
 import { AppError } from '../../shared/errors.js';
 import {
+  bookingNotHeld,
   confirmBooking,
   getBooking,
   lockBooking,
   lockOwnBooking,
+  paymentInProgress,
   type BookingView,
   type PaymentView,
 } from '../booking/index.js';
@@ -34,13 +36,17 @@ export interface PayInput {
  *
  * Charging can take seconds, so it happens between two short transactions, never inside one. No
  * locks are held while waiting, and other buyers are not slowed down.
+ *
+ * `onUnknownResult` receives the error when we cannot tell whether the charge went through. The
+ * buyer sees the payment as "processing", so without it nobody would learn what went wrong.
  */
 export async function payBooking(
   deps: PaymentDeps,
   input: PayInput,
+  onUnknownResult: (error: unknown) => void,
 ): Promise<{ booking: BookingView; payment: PaymentView | null }> {
   const newCharge = await startPayment(deps.pool, input);
-  if (newCharge) await chargeAndSettle(deps, input.bookingId, newCharge);
+  if (newCharge) await chargeAndSettle(deps, input.bookingId, newCharge, onUnknownResult);
   return getBooking(deps.pool, paymentPort, input.userId, input.bookingId);
 }
 
@@ -58,15 +64,11 @@ function startPayment(pool: Pool, input: PayInput): Promise<ChargeRequest | null
     );
     if (repeated.rowCount !== 0) return null;
 
-    if (await paymentPort.isProcessing(tx, bookingId)) {
-      throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A payment for this booking is running.');
-    }
+    if (await paymentPort.isProcessing(tx, bookingId)) throw paymentInProgress();
     if (booking.status === 'expired' || (booking.status === 'held' && booking.isPastDeadline)) {
       throw new AppError(409, 'HOLD_EXPIRED', 'Your hold ended and the tickets were released.');
     }
-    if (booking.status !== 'held') {
-      throw new AppError(409, 'BOOKING_NOT_HELD', `This booking is already ${booking.status}.`);
-    }
+    if (booking.status !== 'held') throw bookingNotHeld(booking.status);
 
     const paymentId = randomUUID();
     await tx.query(
@@ -83,6 +85,7 @@ async function chargeAndSettle(
   { pool, provider }: PaymentDeps,
   bookingId: string,
   request: ChargeRequest,
+  onUnknownResult: (error: unknown) => void,
 ): Promise<void> {
   let outcome: PaymentOutcome;
   try {
@@ -98,6 +101,7 @@ async function chargeAndSettle(
     }
     // The result is unknown: for example, a timeout after the money was taken. Calling it a failure
     // would let the buyer pay twice, so it stays "processing" and recoverPayments finds out later.
+    onUnknownResult(error);
     return;
   }
   await settlePayment(pool, bookingId, request.paymentId, outcome);

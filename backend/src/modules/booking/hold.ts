@@ -4,7 +4,7 @@ import { withTransaction, type Db, type Pool, type Tx } from '../../shared/db.js
 import { AppError } from '../../shared/errors.js';
 import { TIER_CODES, type TierCode } from '../../shared/types.js';
 import { getTiers, type Tier } from '../catalog/index.js';
-import { allocateAny, allocateTogether } from './allocate.js';
+import { allocate } from './allocate.js';
 import { releaseExpired } from './expiry.js';
 import type { BookingView, HoldInput, OrderItem } from './types.js';
 import { loadBookingView } from './view.js';
@@ -13,8 +13,10 @@ export const MAX_TICKETS_PER_ORDER = 8;
 const HOLD_MINUTES = 5;
 /** Enough for a conflicting booking to change state between our insert and our lookup. */
 const MAX_INSERT_ATTEMPTS = 3;
-/** How often to try again when tickets are only locked for a moment, not sold. */
+/** How often to try again when an old hold is in the way, or tickets are locked but not sold. */
 const MAX_RETRIES = 3;
+const MIN_RETRY_DELAY_MS = 20;
+const MAX_RETRY_DELAY_MS = 50;
 
 interface HoldResult {
   booking: BookingView;
@@ -46,10 +48,11 @@ export async function createHold(pool: Pool, input: HoldInput): Promise<HoldResu
       await releaseExpired(pool);
       if (error instanceof NotEnoughTickets) await assertNotSoldOut(pool, input.eventId, items);
 
-      // Enough tickets exist, but other buyers have them locked. Those buyers may still fail and
-      // let go, so saying "sold out" now could be wrong. Wait a moment and look again.
+      // What stopped us may be gone in a moment. Either the user's old hold was just released, or
+      // enough tickets exist but other buyers have them locked. Those buyers may still fail and let
+      // go, so saying "sold out" now could be wrong.
       if (retry === MAX_RETRIES) throw busy();
-      await sleep(20 + Math.random() * 30);
+      await sleep(retryDelayMs());
     }
   }
 }
@@ -69,12 +72,7 @@ async function holdInTransaction(tx: Tx, input: HoldInput, tiers: Tier[]): Promi
   }
 
   for (const line of lines) {
-    // GA numbers are not places to sit, so only numbered tiers look for neighbouring seats. If a
-    // group cannot sit together, it gets split seats and is told so before paying.
-    const tickets =
-      (line.isNumbered &&
-        (await allocateTogether(tx, input.eventId, line.tier, line.quantity))) ||
-      (await allocateAny(tx, input.eventId, line.tier, line.quantity));
+    const tickets = await allocate(tx, input.eventId, line);
     if (!tickets) throw new NotEnoughTickets();
     await tx.query("UPDATE tickets SET status = 'held', booking_id = $1 WHERE id = ANY($2)", [
       claim.bookingId,
@@ -169,6 +167,11 @@ function validateOrder(items: OrderItem[]): void {
       { max: MAX_TICKETS_PER_ORDER },
     );
   }
+}
+
+/** Random, so that buyers who collided do not all come back at the same moment. */
+function retryDelayMs(): number {
+  return MIN_RETRY_DELAY_MS + Math.random() * (MAX_RETRY_DELAY_MS - MIN_RETRY_DELAY_MS);
 }
 
 function busy(): AppError {

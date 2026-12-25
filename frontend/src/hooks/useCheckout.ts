@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api/client';
-import type { BookingWithPayment, OrderItem } from '../api/types';
+import { sendUntilAnswered } from '../api/retry';
+import type { BookingWithPayment, OrderItem, PaymentOutcome } from '../api/types';
+import { canStillPay } from '../booking';
 import {
   CHECKING_PAYMENT,
   HOLD_CANCELLED,
@@ -10,21 +12,17 @@ import {
   PAYMENT_UNKNOWN,
   TRYING_AGAIN,
 } from '../messages';
-
-const RETRY_DELAY_MS = 1_000;
-const MAX_ATTEMPTS = 5;
+import { usePaymentPolling } from './usePaymentPolling';
 
 type Activity = 'restoring' | 'holding' | 'paying' | 'cancelling' | null;
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /**
- * One user's current booking: hold, pay, cancel, and recovery from dropped connections.
+ * One user's checkout for one concert: hold, pay, cancel, and recovery from dropped connections.
  *
  * The rule for retries: a request with an unknown result is repeated with the SAME idempotency key,
  * because the first copy may have worked. A new key is used only after a definite answer.
  */
-export function useBooking(userId: string, eventId: string) {
+export function useCheckout(userId: string, eventId: string) {
   const [current, setCurrent] = useState<BookingWithPayment | null>(null);
   const [activity, setActivity] = useState<Activity>('restoring');
   /** What we are waiting for, such as "Trying again…". */
@@ -44,24 +42,6 @@ export function useBooking(userId: string, eventId: string) {
       isMounted.current = false;
     };
   }, []);
-
-  /** Repeats `send` while the answer is unknown or the server is busy. */
-  const sendUntilAnswered = useCallback(
-    async <T>(send: () => Promise<T>, unknownMessage: string): Promise<T> => {
-      for (let attempt = 1; ; attempt++) {
-        try {
-          return await send();
-        } catch (error) {
-          if (!(error instanceof ApiError)) throw error;
-          const canRepeat = error.isOutcomeUnknown || error.code === 'BUSY';
-          if (!canRepeat || attempt === MAX_ATTEMPTS || !isMounted.current) throw error;
-          setProgress(error.code === 'BUSY' ? TRYING_AGAIN : unknownMessage);
-          await wait(RETRY_DELAY_MS);
-        }
-      }
-    },
-    [],
-  );
 
   const show = useCallback((next: BookingWithPayment) => {
     setCurrent(next);
@@ -84,11 +64,9 @@ export function useBooking(userId: string, eventId: string) {
         const newest = bookings.find((item) => item.eventId === eventId);
         if (!newest) return;
         const found = await api.booking(userId, newest.id);
-        const { booking, payment } = found;
-        const isLive =
-          booking.status === 'held' &&
-          Date.parse(booking.expiresAt) > Date.parse(booking.serverTime);
-        if (isCurrent && (isLive || payment?.status === 'processing')) show(found);
+        const isUnfinished =
+          canStillPay(found.booking) || found.payment?.status === 'processing';
+        if (isCurrent && isUnfinished) show(found);
       } catch {
         // Not worth an error: if there is a hold, the server returns it on the next attempt.
       } finally {
@@ -101,23 +79,17 @@ export function useBooking(userId: string, eventId: string) {
   }, [userId, eventId, show]);
 
   // While a payment's result is unknown and no request of ours is waiting for it, ask every second.
-  const bookingId = current?.booking.id;
   const isProcessing = current?.payment?.status === 'processing';
   const isCheckingPayment = (isProcessing || isPaymentUnknown) && activity === null;
-  useEffect(() => {
-    if (!isCheckingPayment || !bookingId) return;
-    let isCurrent = true;
-    const timer = setInterval(() => {
-      api.booking(userId, bookingId).then(
-        (next) => isCurrent && show(next),
-        () => undefined, // Keep asking.
-      );
-    }, RETRY_DELAY_MS);
-    return () => {
-      isCurrent = false;
-      clearInterval(timer);
-    };
-  }, [isCheckingPayment, bookingId, userId, show]);
+  usePaymentPolling(userId, isCheckingPayment && current ? current.booking.id : null, show);
+
+  /** Sends until there is an answer, and tells the buyer what we are waiting for. */
+  function sendWithProgress<T>(send: () => Promise<T>, unknownMessage: string): Promise<T> {
+    return sendUntilAnswered(send, {
+      onRetry: (error) => setProgress(error.code === 'BUSY' ? TRYING_AGAIN : unknownMessage),
+      shouldContinue: () => isMounted.current,
+    });
+  }
 
   async function hold(items: OrderItem[]): Promise<void> {
     const order = JSON.stringify(items);
@@ -129,7 +101,7 @@ export function useBooking(userId: string, eventId: string) {
     setInfo(null);
     setPanelMessage(null);
     try {
-      const { booking } = await sendUntilAnswered(
+      const { booking } = await sendWithProgress(
         () => api.hold(userId, key, eventId, items),
         'Connection problem. Checking your order…',
       );
@@ -158,7 +130,7 @@ export function useBooking(userId: string, eventId: string) {
     }
   }
 
-  async function pay(simulate: 'success' | 'failure'): Promise<void> {
+  async function pay(simulate: PaymentOutcome): Promise<void> {
     if (!current) return;
     const { id } = current.booking;
     const key = (paymentKey.current ??= crypto.randomUUID());
@@ -166,7 +138,7 @@ export function useBooking(userId: string, eventId: string) {
     setActivity('paying');
     setPanelMessage(null);
     try {
-      show(await sendUntilAnswered(() => api.pay(userId, key, id, simulate), CHECKING_PAYMENT));
+      show(await sendWithProgress(() => api.pay(userId, key, id, simulate), CHECKING_PAYMENT));
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       if (error.isOutcomeUnknown) {

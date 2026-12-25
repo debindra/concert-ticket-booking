@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { ConcertEvent, TierCode } from '../api/types';
+import type { Booking, ConcertEvent, TierCode } from '../api/types';
 import { useAvailability } from '../hooks/useAvailability';
-import { useBooking } from '../hooks/useBooking';
+import { useCheckout } from '../hooks/useCheckout';
 import { findShortages, messageFor } from '../messages';
 import { countTickets, EMPTY_ORDER, MAX_TICKETS_PER_ORDER, toItems } from '../order';
 import { BookingPanel } from './BookingPanel';
@@ -10,11 +10,19 @@ import { OrderSummary } from './OrderSummary';
 import { Steps } from './Steps';
 import { TierRow } from './TierRow';
 
+/** An ended booking leads back to the first step. */
+const STEP_OF: Record<Booking['status'], 1 | 2 | 3> = {
+  held: 2,
+  confirmed: 3,
+  expired: 1,
+  cancelled: 1,
+};
+
 export function BookingPage({ event, userId }: { event: ConcertEvent; userId: string }) {
   const { data: tiers, hasError, refresh } = useAvailability(event.id);
-  const booking = useBooking(userId, event.id);
+  const checkout = useCheckout(userId, event.id);
   const [order, setOrder] = useState(EMPTY_ORDER);
-  const { current, activity, holdError } = booking;
+  const { current, activity, holdError } = checkout;
 
   // Every change to a booking can change what is left, so ask again straight away.
   const bookingState = current && `${current.booking.id}:${current.booking.status}`;
@@ -29,7 +37,7 @@ export function BookingPage({ event, userId }: { event: ConcertEvent; userId: st
   }, [isConfirmed]);
 
   function setQuantity(tier: TierCode, quantity: number): void {
-    booking.clearHoldError();
+    checkout.clearHoldError();
     setOrder((previous) => ({ ...previous, [tier]: quantity }));
   }
 
@@ -40,35 +48,34 @@ export function BookingPage({ event, userId }: { event: ConcertEvent; userId: st
         setQuantity(tier, left);
       void refresh();
     } else {
-      void booking.hold(toItems(order));
+      void checkout.hold(toItems(order));
     }
   }
 
   function chooseAgain(): void {
     setOrder(EMPTY_ORDER);
-    booking.close();
+    checkout.close();
   }
 
-  const status = current?.booking.status;
   const holdMessage = holdError && messageFor(holdError, toItems(order));
 
   // Once there is a booking it is the only thing to deal with, so it replaces the ticket choices.
   if (current) {
     return (
       <main className="page-width booking">
-        <Steps current={status === 'confirmed' ? 3 : status === 'held' ? 2 : 1} />
+        <Steps current={STEP_OF[current.booking.status]} />
         <BookingPanel
           key={current.booking.id}
           event={event}
           booking={current.booking}
           payment={current.payment}
-          isPaying={activity === 'paying' || booking.isProcessing}
-          isPaymentUnknown={booking.isPaymentUnknown}
+          isPaying={activity === 'paying' || checkout.isProcessing}
+          isPaymentUnknown={checkout.isPaymentUnknown}
           isCancelling={activity === 'cancelling'}
-          progress={booking.progress}
-          message={booking.panelMessage}
-          onPay={(simulate) => void booking.pay(simulate)}
-          onCancel={() => void booking.cancel()}
+          progress={checkout.progress}
+          message={checkout.panelMessage}
+          onPay={(simulate) => void checkout.pay(simulate)}
+          onCancel={() => void checkout.cancel()}
           onClose={chooseAgain}
         />
       </main>
@@ -100,7 +107,7 @@ export function BookingPage({ event, userId }: { event: ConcertEvent; userId: st
 
       {tiers && (
         <aside>
-          {booking.info && <Notice tone="info">{booking.info}</Notice>}
+          {checkout.info && <Notice tone="info">{checkout.info}</Notice>}
           {holdMessage && (
             <Notice
               action={
@@ -112,12 +119,12 @@ export function BookingPage({ event, userId }: { event: ConcertEvent; userId: st
               {holdMessage.text}
             </Notice>
           )}
-          {booking.progress && <Notice tone="info">{booking.progress}</Notice>}
+          {checkout.progress && <Notice tone="info">{checkout.progress}</Notice>}
           <OrderSummary
             order={order}
             tiers={tiers}
             isHolding={activity === 'holding'}
-            onHold={() => void booking.hold(toItems(order))}
+            onHold={() => void checkout.hold(toItems(order))}
           />
         </aside>
       )}

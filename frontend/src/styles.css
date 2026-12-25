@@ -224,18 +224,18 @@ main.page-width {
 }
 
 /* The border, the tear line and its notches all take the rule color, so they change together. */
-.concert-card[href]:hover {
+a.concert-card:hover {
   --rule: var(--accent);
 }
 
 /* A sold-out concert is not a link. It stays readable, but looks flat. */
-.concert-card:not([href]) {
+.concert-card-sold-out {
   background: var(--ground);
 }
 
-.concert-card:not([href]),
-.concert-card:not([href]) .date-block,
-.concert-card:not([href]) .date-block span {
+.concert-card-sold-out,
+.concert-card-sold-out .date-block,
+.concert-card-sold-out .date-block span {
   color: var(--muted);
 }
 
@@ -347,12 +347,12 @@ main.page-width {
 
 /* One concert */
 
-.event-header {
+.concert-header {
   background: var(--surface);
   border-bottom: 1px solid var(--rule);
 }
 
-.event-header > div {
+.concert-header > div {
   padding-block: 1rem 1rem;
 }
 
@@ -369,13 +369,13 @@ main.page-width {
   text-decoration: underline;
 }
 
-.event-heading {
+.concert-heading {
   display: flex;
   gap: 1rem;
   align-items: center;
 }
 
-.event-title p {
+.concert-title p {
   font-size: var(--text-sm);
   color: var(--muted);
 }
@@ -1043,12 +1043,6 @@ main.page-width {
   font-size: var(--text-sm);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-  }
-}
-
 @media (max-width: 767px) {
   :root {
     --gutter: 1rem;
@@ -1074,9 +1068,6 @@ main.page-width {
 
   .layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .layout {
     gap: 1rem;
   }
 

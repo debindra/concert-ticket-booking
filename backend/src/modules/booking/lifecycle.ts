@@ -1,6 +1,6 @@
 import { withTransaction, type Db, type Pool, type Tx } from '../../shared/db.js';
-import { AppError } from '../../shared/errors.js';
 import { isUuid } from '../../shared/uuid.js';
+import { bookingNotFound, bookingNotHeld, paymentInProgress } from './errors.js';
 import type { BookingStatus, BookingView, PaymentPort, PaymentView } from './types.js';
 import { loadBookingView } from './view.js';
 
@@ -71,12 +71,8 @@ export async function cancelBooking(
     const booking = await lockOwnBooking(tx, userId, bookingId);
     // Repeating a cancel is harmless, so a retried request gets the same answer.
     if (booking.status !== 'cancelled') {
-      if (booking.status !== 'held') {
-        throw new AppError(409, 'BOOKING_NOT_HELD', `This booking is already ${booking.status}.`);
-      }
-      if (await payments.isProcessing(tx, bookingId)) {
-        throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A payment for this booking is running.');
-      }
+      if (booking.status !== 'held') throw bookingNotHeld(booking.status);
+      if (await payments.isProcessing(tx, bookingId)) throw paymentInProgress();
       await endBookings(tx, [bookingId], 'cancelled');
     }
     return loadBookingView(tx, bookingId);
@@ -132,8 +128,4 @@ export async function clearHistory(
     [finished],
   );
   return rowCount ?? 0;
-}
-
-function bookingNotFound(): AppError {
-  return new AppError(404, 'BOOKING_NOT_FOUND', 'This booking does not exist.');
 }

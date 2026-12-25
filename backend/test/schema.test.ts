@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DEMO_EVENT_ID, seed } from '../src/shared/seed.js';
+import { DEMO_EVENT_ID, seed } from '../src/seed/seed.js';
 import { resetDb, testPool } from './helpers.js';
 
 const STOCK = { VIP: 20, FRONT_ROW: 50, GA: 500 };

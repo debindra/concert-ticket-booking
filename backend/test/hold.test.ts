@@ -2,27 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { allocateAny, isTogether } from '../src/modules/booking/allocate.js';
-import { DEMO_EVENT_ID } from '../src/shared/seed.js';
-import { hold as sendHold, resetDb, testConfig, testPool, type Item } from './helpers.js';
+import { DEMO_EVENT_ID } from '../src/seed/seed.js';
+import {
+  countRows,
+  hold as sendHold,
+  leaveVipSeats,
+  resetDb,
+  testConfig,
+  testPool,
+  type Item,
+} from './helpers.js';
 
 const app = buildApp({ pool: testPool, config: testConfig });
 
 const hold = (items: Item[], options?: Parameters<typeof sendHold>[2]) =>
   sendHold(app, items, options);
-
-async function count(sql: string): Promise<number> {
-  const { rows } = await testPool.query<{ count: number }>(`SELECT COUNT(*)::int AS count ${sql}`);
-  return rows[0]!.count;
-}
-
-/** Leaves only `remaining` VIP tickets on sale by deleting the others. */
-async function leaveVip(remaining: number): Promise<void> {
-  await testPool.query(
-    `DELETE FROM tickets WHERE tier_code = 'VIP' AND id NOT IN (
-       SELECT id FROM tickets WHERE tier_code = 'VIP' ORDER BY id LIMIT $1)`,
-    [remaining],
-  );
-}
 
 describe('POST /api/bookings', () => {
   beforeEach(resetDb);
@@ -46,9 +40,7 @@ describe('POST /api/bookings', () => {
     const secondsLeft = (Date.parse(booking.expiresAt) - Date.parse(booking.serverTime)) / 1000;
     expect(secondsLeft).toBeGreaterThan(295);
     expect(secondsLeft).toBeLessThanOrEqual(300);
-    expect(await count(`FROM tickets WHERE status = 'held' AND booking_id = '${booking.id}'`)).toBe(
-      5,
-    );
+    expect(await countRows(`tickets WHERE status = 'held' AND booking_id = '${booking.id}'`)).toBe(5);
   });
 
   it('accepts exactly 8 tickets', async () => {
@@ -81,7 +73,7 @@ describe('POST /api/bookings', () => {
     const response = await hold(items);
     expect(response.statusCode).toBe(422);
     expect(response.json().error.code).toBe(code);
-    expect(await count('FROM bookings')).toBe(0);
+    expect(await countRows('bookings')).toBe(0);
   });
 
   it.each([
@@ -108,7 +100,7 @@ describe('POST /api/bookings', () => {
     const second = await hold([{ tier: 'VIP', quantity: 1 }], { key: 'same' });
     expect(second.statusCode).toBe(200);
     expect(second.json().booking.id).toBe(first.json().booking.id);
-    expect(await count(`FROM tickets WHERE status = 'held'`)).toBe(1);
+    expect(await countRows(`tickets WHERE status = 'held'`)).toBe(1);
   });
 
   it('refuses a reused key with a different order', async () => {
@@ -131,7 +123,7 @@ describe('POST /api/bookings', () => {
     expect(responses.filter((r) => r.statusCode === 201)).toHaveLength(1);
     expect(responses.filter((r) => r.statusCode === 200)).toHaveLength(19);
     expect(new Set(responses.map((r) => r.json().booking.id)).size).toBe(1);
-    expect(await count(`FROM tickets WHERE status = 'held'`)).toBe(2);
+    expect(await countRows(`tickets WHERE status = 'held'`)).toBe(2);
   });
 
   it('allows one active hold when a user submits from two tabs at once', async () => {
@@ -145,7 +137,7 @@ describe('POST /api/bookings', () => {
       code: 'ACTIVE_HOLD',
       details: { bookingId: winner?.json().booking.id },
     });
-    expect(await count(`FROM tickets WHERE status = 'held'`)).toBe(1);
+    expect(await countRows(`tickets WHERE status = 'held'`)).toBe(1);
   });
 
   it('lets a user hold tickets for two different concerts', async () => {
@@ -164,7 +156,7 @@ describe('POST /api/bookings', () => {
   });
 
   it('holds nothing when part of the order is sold out', async () => {
-    await leaveVip(1);
+    await leaveVipSeats('A1');
     const response = await hold([
       { tier: 'VIP', quantity: 2 },
       { tier: 'GA', quantity: 1 },
@@ -174,12 +166,12 @@ describe('POST /api/bookings', () => {
       code: 'SOLD_OUT',
       details: { remaining: { VIP: 1, GA: 500 } },
     });
-    expect(await count(`FROM tickets WHERE status <> 'available'`)).toBe(0);
-    expect(await count('FROM bookings')).toBe(0);
+    expect(await countRows(`tickets WHERE status <> 'available'`)).toBe(0);
+    expect(await countRows('bookings')).toBe(0);
   });
 
   it('gives 5 tickets to exactly 5 of 40 simultaneous buyers', async () => {
-    await leaveVip(5);
+    await leaveVipSeats('A1', 'A2', 'A3', 'A4', 'A5');
     const responses = await Promise.all(
       Array.from({ length: 40 }, (_, i) => hold([{ tier: 'VIP', quantity: 1 }], { user: `u${i}` })),
     );
@@ -196,7 +188,7 @@ describe('allocateAny', () => {
 
   // Two open transactions make the overlap certain, instead of hoping that requests collide.
   it('never offers a ticket that another open transaction has locked, and does not wait', async () => {
-    await leaveVip(2);
+    await leaveVipSeats('A1', 'A2');
     const asha = await testPool.connect();
     const ben = await testPool.connect();
     try {

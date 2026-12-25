@@ -1,12 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from '../../shared/db.js';
-import { TIER_CODES, type TierCode } from '../../shared/types.js';
+import { TIER_CODES, type Ticket, type TierCode } from '../../shared/types.js';
 import { createTtlCache } from './cache.js';
 import {
   getAvailability,
   listAvailableTickets,
   listEvents,
-  type AvailableTicket,
   type TierAvailability,
 } from './queries.js';
 
@@ -20,7 +19,7 @@ const SHARED_CACHE_HEADER = 'public, max-age=0, s-maxage=1';
 
 export function catalogRoutes(app: FastifyInstance, { pool }: { pool: Pool }): void {
   const availability = createTtlCache<TierAvailability[]>(AVAILABILITY_TTL_MS);
-  const tickets = createTtlCache<AvailableTicket[]>(AVAILABILITY_TTL_MS);
+  const tickets = createTtlCache<Ticket[]>(AVAILABILITY_TTL_MS);
 
   app.get('/api/events', async () => ({ events: await listEvents(pool) }));
 

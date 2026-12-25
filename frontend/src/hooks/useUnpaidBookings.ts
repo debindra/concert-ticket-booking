@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Booking } from '../api/types';
+import { canStillPay } from '../booking';
 
 /** The user's reserved orders that can still be paid for. */
 export function useUnpaidBookings(userId: string) {
@@ -23,6 +24,3 @@ export function useUnpaidBookings(userId: string) {
     remove: (id: string) => setUnpaid((list) => list.filter((booking) => booking.id !== id)),
   };
 }
-
-const canStillPay = ({ status, expiresAt, serverTime }: Booking) =>
-  status === 'held' && Date.parse(expiresAt) > Date.parse(serverTime);

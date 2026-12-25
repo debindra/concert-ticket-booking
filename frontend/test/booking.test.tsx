@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../src/App';
 import { apiError, dropConnection, startFakeServer } from './fake-server';
 
-const HOLD = /^\/api\/bookings$/;
+/** POST holds tickets, GET lists the user's bookings. */
+const BOOKINGS = /^\/api\/bookings$/;
 const BOOKING = /^\/api\/bookings\/[^/]+$/;
 const PAY = /\/payment$/;
 const CANCEL = /\/cancel$/;
@@ -38,12 +39,15 @@ const split = makeBooking({
   items: [{ ...makeBooking().items[0], seatedTogether: false }],
 });
 const payment = (status: string) => ({ id: 'payment-1', status });
+const PAID = {
+  body: { booking: makeBooking({ status: 'confirmed' }), payment: payment('succeeded') },
+};
 
 let server: ReturnType<typeof startFakeServer>;
 beforeEach(() => {
   server = startFakeServer();
   window.location.hash = '#/concerts/event-1';
-  server.on('POST', HOLD, () => ({ status: 201, body: { booking: makeBooking() } }));
+  server.on('POST', BOOKINGS, () => ({ status: 201, body: { booking: makeBooking() } }));
   server.on('GET', BOOKING, () => ({ body: { booking: makeBooking(), payment: null } }));
 });
 
@@ -66,7 +70,7 @@ const keys = (calls: { headers: Record<string, string> }[]) =>
 describe('holding tickets', () => {
   it('shows the seats, the time left and the total before payment', async () => {
     await openPanel();
-    expect(server.sent('POST', HOLD)[0]!.body).toEqual({
+    expect(server.sent('POST', BOOKINGS)[0]!.body).toEqual({
       eventId: 'event-1',
       items: [{ tier: 'VIP', quantity: 2 }],
     });
@@ -79,7 +83,7 @@ describe('holding tickets', () => {
   });
 
   it('says so before payment when the seats are split', async () => {
-    server.on('POST', HOLD, () => ({ status: 201, body: { booking: split } }));
+    server.on('POST', BOOKINGS, () => ({ status: 201, body: { booking: split } }));
     await openPanel();
     expect(screen.getByText('These seats are not all together')).toBeVisible();
   });
@@ -90,7 +94,7 @@ describe('holding tickets', () => {
   });
 
   it('offers the number that is left when there are not enough', async () => {
-    server.on('POST', HOLD, () => apiError(409, 'SOLD_OUT', { remaining: { VIP: 1 } }));
+    server.on('POST', BOOKINGS, () => apiError(409, 'SOLD_OUT', { remaining: { VIP: 1 } }));
     await chooseTwoVip();
     await click('Continue to payment');
     expect(await screen.findByRole('alert')).toHaveTextContent('Only 1 VIP ticket is left.');
@@ -100,7 +104,7 @@ describe('holding tickets', () => {
   });
 
   it('offers to remove a tier that is sold out', async () => {
-    server.on('POST', HOLD, () => apiError(409, 'SOLD_OUT', { remaining: { VIP: 0 } }));
+    server.on('POST', BOOKINGS, () => apiError(409, 'SOLD_OUT', { remaining: { VIP: 0 } }));
     await chooseTwoVip();
     await click('Continue to payment');
     expect(await screen.findByRole('alert')).toHaveTextContent('VIP is sold out.');
@@ -110,30 +114,30 @@ describe('holding tickets', () => {
 
   it('tries again by itself, with the same key, when the server is busy', async () => {
     let attempts = 0;
-    server.on('POST', HOLD, () =>
+    server.on('POST', BOOKINGS, () =>
       ++attempts === 1 ? apiError(503, 'BUSY') : { status: 201, body: { booking: makeBooking() } },
     );
     await chooseTwoVip();
     await click('Continue to payment');
     expect(await screen.findByText('Lots of people are booking. Trying again…')).toBeVisible();
     await screen.findByRole('heading', { name: /complete your payment/i }, RETRY);
-    expect(new Set(keys(server.sent('POST', HOLD))).size).toBe(1);
+    expect(new Set(keys(server.sent('POST', BOOKINGS))).size).toBe(1);
   });
 
   it('repeats the same request when the connection drops, so nothing is held twice', async () => {
     let attempts = 0;
-    server.on('POST', HOLD, () =>
+    server.on('POST', BOOKINGS, () =>
       ++attempts === 1 ? dropConnection() : { body: { booking: makeBooking() } },
     );
     await chooseTwoVip();
     await click('Continue to payment');
     await screen.findByRole('heading', { name: /complete your payment/i }, RETRY);
-    expect(server.sent('POST', HOLD)).toHaveLength(2);
-    expect(new Set(keys(server.sent('POST', HOLD))).size).toBe(1);
+    expect(server.sent('POST', BOOKINGS)).toHaveLength(2);
+    expect(new Set(keys(server.sent('POST', BOOKINGS))).size).toBe(1);
   });
 
   it('opens the existing hold when the buyer already has one', async () => {
-    server.on('POST', HOLD, () => apiError(409, 'ACTIVE_HOLD', { bookingId: 'other' }));
+    server.on('POST', BOOKINGS, () => apiError(409, 'ACTIVE_HOLD', { bookingId: 'other' }));
     await chooseTwoVip();
     await click('Continue to payment');
     expect(await screen.findByText(/You already have an unpaid order/)).toBeVisible();
@@ -155,9 +159,7 @@ describe('paying', () => {
     let finish = () => {};
     server.on('POST', PAY, async () => {
       await new Promise<void>((resolve) => (finish = resolve));
-      return {
-        body: { booking: makeBooking({ status: 'confirmed' }), payment: payment('succeeded') },
-      };
+      return PAID;
     });
     await openPanel();
     await click('Pay $200');
@@ -174,9 +176,7 @@ describe('paying', () => {
     server.on('POST', PAY, (call) =>
       (call.body as { simulate: string }).simulate === 'failure'
         ? { body: { booking: makeBooking(), payment: payment('failed') } }
-        : {
-            body: { booking: makeBooking({ status: 'confirmed' }), payment: payment('succeeded') },
-          },
+        : PAID,
     );
     await openPanel();
     await userEvent.click(screen.getByLabelText('Payment fails'));
@@ -195,9 +195,7 @@ describe('paying', () => {
     server.on('POST', PAY, () =>
       ++attempts === 1
         ? dropConnection()
-        : {
-            body: { booking: makeBooking({ status: 'confirmed' }), payment: payment('succeeded') },
-          },
+        : PAID,
     );
     await openPanel();
     await click('Pay $200');
@@ -209,7 +207,7 @@ describe('paying', () => {
 
   it('never claims "not charged" while the result is unknown, even after time runs out', async () => {
     let isOffline = true;
-    server.on('POST', HOLD, () => ({
+    server.on('POST', BOOKINGS, () => ({
       status: 201,
       body: { booking: makeBooking({ expiresAt: '2027-01-01T12:00:03Z' }) },
     }));
@@ -217,9 +215,7 @@ describe('paying', () => {
     server.on('GET', BOOKING, () =>
       isOffline
         ? dropConnection()
-        : {
-            body: { booking: makeBooking({ status: 'confirmed' }), payment: payment('succeeded') },
-          },
+        : PAID,
     );
     await openPanel();
     await click('Pay $200');
@@ -260,9 +256,7 @@ describe('guiding the buyer', () => {
       ?.textContent;
 
   it('shows the current step and a full ticket at the end', async () => {
-    server.on('POST', PAY, () => ({
-      body: { booking: makeBooking({ status: 'confirmed' }), payment: payment('succeeded') },
-    }));
+    server.on('POST', PAY, () => PAID);
     await chooseTwoVip();
     expect(step()).toBe('Choose tickets');
     await click('Continue to payment');
@@ -291,7 +285,7 @@ describe('guiding the buyer', () => {
 
 describe('when the hold ends', () => {
   it('says the tickets were released and lets the buyer start again', async () => {
-    server.on('POST', HOLD, () => ({
+    server.on('POST', BOOKINGS, () => ({
       status: 201,
       body: { booking: makeBooking({ expiresAt: '2027-01-01T12:00:01Z' }) },
     }));
@@ -303,8 +297,19 @@ describe('when the hold ends', () => {
     expect(await screen.findByRole('heading', { name: 'Your order' })).toBeVisible();
   });
 
+  it('says the order was cancelled when that happened in another tab', async () => {
+    server.on('POST', PAY, () => apiError(409, 'BOOKING_NOT_HELD'));
+    await openPanel();
+    server.on('GET', BOOKING, () => ({
+      body: { booking: makeBooking({ status: 'cancelled' }), payment: null },
+    }));
+    await click('Pay $200');
+    expect(await screen.findByRole('heading', { name: 'Order cancelled' })).toBeVisible();
+    expect(screen.queryByText(/time ran out/)).not.toBeInTheDocument();
+  });
+
   it('warns in the last minute', async () => {
-    server.on('POST', HOLD, () => ({
+    server.on('POST', BOOKINGS, () => ({
       status: 201,
       body: { booking: makeBooking({ expiresAt: '2027-01-01T12:00:50Z' }) },
     }));
@@ -315,20 +320,18 @@ describe('when the hold ends', () => {
 
 describe('coming back to the page', () => {
   it('restores the hold after a refresh', async () => {
-    server.on('GET', HOLD, () => ({ body: { bookings: [makeBooking()] } }));
+    server.on('GET', BOOKINGS, () => ({ body: { bookings: [makeBooking()] } }));
     render(<App />);
     expect(await screen.findByRole('heading', { name: /complete your payment/i })).toBeVisible();
   });
 
   it('follows a payment that was running when the page was refreshed', async () => {
     let checks = 0;
-    server.on('GET', HOLD, () => ({ body: { bookings: [makeBooking()] } }));
+    server.on('GET', BOOKINGS, () => ({ body: { bookings: [makeBooking()] } }));
     server.on('GET', BOOKING, () =>
       ++checks < 3
         ? { body: { booking: makeBooking(), payment: payment('processing') } }
-        : {
-            body: { booking: makeBooking({ status: 'confirmed' }), payment: payment('succeeded') },
-          },
+        : PAID,
     );
     render(<App />);
     expect(await screen.findByText("Checking your payment. Please don't pay again.")).toBeVisible();
@@ -337,7 +340,7 @@ describe('coming back to the page', () => {
   });
 
   it("never shows one user's hold to another", async () => {
-    server.on('GET', HOLD, (call) => ({
+    server.on('GET', BOOKINGS, (call) => ({
       body: { bookings: call.headers['x-user-id'] === 'asha' ? [makeBooking()] : [] },
     }));
     render(<App />);
@@ -348,7 +351,7 @@ describe('coming back to the page', () => {
   });
 
   it('shows only the hold that belongs to this concert', async () => {
-    server.on('GET', HOLD, () => ({
+    server.on('GET', BOOKINGS, () => ({
       body: { bookings: [makeBooking({ eventId: 'another-concert' })] },
     }));
     render(<App />);
@@ -358,7 +361,7 @@ describe('coming back to the page', () => {
 
   it('lists past bookings with their concert', async () => {
     const confirmed = makeBooking({ status: 'confirmed' });
-    server.on('GET', HOLD, () => ({ body: { bookings: [confirmed] } }));
+    server.on('GET', BOOKINGS, () => ({ body: { bookings: [confirmed] } }));
     server.on('GET', BOOKING, () => ({
       body: { booking: confirmed, payment: payment('succeeded') },
     }));
@@ -385,7 +388,7 @@ describe('clearing history', () => {
 
   it('removes ended bookings and keeps confirmed ones', async () => {
     let bookings = [cancelled, confirmed];
-    server.on('GET', HOLD, () => ({ body: { bookings } }));
+    server.on('GET', BOOKINGS, () => ({ body: { bookings } }));
     server.on('POST', CLEAR, () => {
       bookings = [confirmed];
       return { body: { cleared: 1 } };
@@ -400,7 +403,7 @@ describe('clearing history', () => {
   });
 
   it('keeps the list and explains when clearing fails', async () => {
-    server.on('GET', HOLD, () => ({ body: { bookings: [cancelled] } }));
+    server.on('GET', BOOKINGS, () => ({ body: { bookings: [cancelled] } }));
     server.on('POST', CLEAR, dropConnection);
     render(<App />);
     await click('Clear cancelled and expired');

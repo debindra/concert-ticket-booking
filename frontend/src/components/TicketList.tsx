@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { api } from '../api/client';
 import type { Ticket, TierAvailability } from '../api/types';
+import { useLoad } from '../hooks/useLoad';
 import { Notice } from './Notice';
 
 interface TicketListProps {
@@ -11,30 +12,15 @@ interface TicketListProps {
 
 /** Every ticket still on sale in one tier. It reloads when the number left changes. */
 export function TicketList({ id, eventId, tier }: TicketListProps) {
-  const [tickets, setTickets] = useState<Ticket[] | null>(null);
-  const [hasError, setHasError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const { code, available, isNumbered } = tier;
-
-  useEffect(() => {
-    let isCurrent = true;
-    api.tickets(eventId, code).then(
-      (result) => {
-        if (!isCurrent) return;
-        setTickets(result.tickets);
-        setHasError(false);
-      },
-      () => isCurrent && setHasError(true),
-    );
-    return () => {
-      isCurrent = false;
-    };
-  }, [eventId, code, available, attempt]);
+  const loadTickets = useCallback(() => api.tickets(eventId, code), [eventId, code]);
+  const { data, hasError, reload } = useLoad(loadTickets, available);
+  const tickets = data?.tickets;
 
   return (
     <div id={id} className="ticket-list">
       {hasError && (
-        <Notice action={{ label: 'Try again', onClick: () => setAttempt((n) => n + 1) }}>
+        <Notice action={{ label: 'Try again', onClick: reload }}>
           We couldn't load this list.
         </Notice>
       )}

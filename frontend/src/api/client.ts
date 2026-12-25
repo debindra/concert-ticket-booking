@@ -3,6 +3,7 @@ import type {
   BookingWithPayment,
   ConcertEvent,
   OrderItem,
+  PaymentOutcome,
   Ticket,
   TierAvailability,
   TierCode,
@@ -85,7 +86,7 @@ export const api = {
   booking: (userId: string, id: string) =>
     request<BookingWithPayment>('GET', `/api/bookings/${id}`, { userId }),
 
-  pay: (userId: string, idempotencyKey: string, id: string, simulate: 'success' | 'failure') =>
+  pay: (userId: string, idempotencyKey: string, id: string, simulate: PaymentOutcome) =>
     request<BookingWithPayment>('POST', `/api/bookings/${id}/payment`, {
       userId,
       idempotencyKey,

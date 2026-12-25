@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { allocateTogether } from '../src/modules/booking/allocate.js';
-import { DEMO_EVENT_ID } from '../src/shared/seed.js';
+import { DEMO_EVENT_ID } from '../src/seed/seed.js';
 import { hold, inRolledBackTx, leaveVipSeats, resetDb, testConfig, testPool } from './helpers.js';
 
 const app = buildApp({ pool: testPool, config: testConfig });

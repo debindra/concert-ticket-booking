@@ -1,6 +1,29 @@
 import type { Tx } from '../../shared/db.js';
-import type { TierCode } from '../../shared/types.js';
-import type { Ticket } from './types.js';
+import type { Ticket, TierCode } from '../../shared/types.js';
+
+interface TicketRequest {
+  tier: TierCode;
+  quantity: number;
+  isNumbered: boolean;
+}
+
+/**
+ * Locks tickets for one line of an order, or returns null if it cannot get enough.
+ *
+ * GA numbers are not places to sit, so only numbered tiers look for neighbouring seats. If a group
+ * cannot sit together, it gets split seats and is told so before paying.
+ */
+export async function allocate(
+  tx: Tx,
+  eventId: string,
+  { tier, quantity, isNumbered }: TicketRequest,
+): Promise<Ticket[] | null> {
+  if (isNumbered) {
+    const together = await allocateTogether(tx, eventId, tier, quantity);
+    if (together) return together;
+  }
+  return allocateAny(tx, eventId, tier, quantity);
+}
 
 /**
  * Locks any `quantity` available tickets, lowest first, or returns null if it cannot get enough.

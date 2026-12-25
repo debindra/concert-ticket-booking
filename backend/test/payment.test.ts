@@ -8,6 +8,7 @@ import {
   recoverPayments,
   type PaymentProvider,
 } from '../src/modules/payment/index.js';
+import { payBooking } from '../src/modules/payment/pay.js';
 import { countRows, hold, passDeadline, resetDb, testConfig, testPool } from './helpers.js';
 
 const charge = vi.fn<PaymentProvider['charge']>();
@@ -171,6 +172,16 @@ describe('paying for a booking', () => {
     });
     expect((await pay(id)).json().error.code).toBe('PAYMENT_IN_PROGRESS');
     expect(charge).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the error behind an unknown result', async () => {
+    const { id } = await holdTwoVip();
+    const error = new Error('socket timed out');
+    charge.mockRejectedValueOnce(error);
+    const onUnknownResult = vi.fn();
+    const input = { userId: 'asha', bookingId: id, idempotencyKey: 'key', simulate: 'success' } as const;
+    await payBooking({ pool: testPool, provider }, input, onUnknownResult);
+    expect(onUnknownResult).toHaveBeenCalledExactlyOnceWith(error);
   });
 
   it("returns 404 for someone else's booking and 400 for an unknown outcome", async () => {

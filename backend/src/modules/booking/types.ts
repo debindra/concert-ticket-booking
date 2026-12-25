@@ -1,5 +1,5 @@
 import type { Db } from '../../shared/db.js';
-import type { TierCode } from '../../shared/types.js';
+import type { Ticket, TierCode } from '../../shared/types.js';
 
 export type BookingStatus = 'held' | 'confirmed' | 'expired' | 'cancelled';
 
@@ -13,12 +13,6 @@ export interface HoldInput {
   eventId: string;
   idempotencyKey: string;
   items: OrderItem[];
-}
-
-export interface Ticket {
-  id: number;
-  rowLabel: string;
-  seatNo: number;
 }
 
 export interface BookingItemView extends OrderItem {

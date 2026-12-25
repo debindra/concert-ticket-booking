@@ -1,13 +1,19 @@
 import type { Booking, BookingItem, ConcertEvent } from '../api/types';
-import { bookingReference, formatDatePart, formatEventTime, formatPrice, seatName, TIER_NAMES } from '../format';
+import { countBookedTickets } from '../booking';
+import {
+  bookingReference,
+  formatDate,
+  formatEventTime,
+  formatPrice,
+  isSameTimeAtVenue,
+  seatName,
+  TIER_NAMES,
+} from '../format';
 import { SITE_NAME } from '../site';
 
 /** A confirmed booking laid out for paper: when and where first, the payment on the stub. */
 export function PaperTicket({ event, booking }: { event: ConcertEvent; booking: Booking }) {
   const { startsAt, timeZone } = event;
-  const buyerTime = formatEventTime(startsAt);
-  const isSameTime = buyerTime === formatEventTime(startsAt, timeZone);
-  const count = booking.items.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
     <>
@@ -22,7 +28,7 @@ export function PaperTicket({ event, booking }: { event: ConcertEvent; booking: 
             <div>
               <dt>Date</dt>
               <dd>
-                {formatDatePart(startsAt, {
+                {formatDate(startsAt, {
                   weekday: 'short',
                   day: 'numeric',
                   month: 'short',
@@ -34,7 +40,7 @@ export function PaperTicket({ event, booking }: { event: ConcertEvent; booking: 
             <div>
               <dt>Starts (venue time)</dt>
               <dd>
-                {formatDatePart(startsAt, {
+                {formatDate(startsAt, {
                   hour: 'numeric',
                   minute: '2-digit',
                   timeZone,
@@ -65,7 +71,7 @@ export function PaperTicket({ event, booking }: { event: ConcertEvent; booking: 
             </div>
             <div>
               <dt>Tickets</dt>
-              <dd>{count}</dd>
+              <dd>{countBookedTickets(booking)}</dd>
             </div>
             <div>
               <dt>Paid</dt>
@@ -74,7 +80,9 @@ export function PaperTicket({ event, booking }: { event: ConcertEvent; booking: 
           </dl>
         </div>
       </article>
-      {!isSameTime && <p className="paper-note">In your time zone, this is {buyerTime}.</p>}
+      {!isSameTimeAtVenue(event) && (
+        <p className="paper-note">In your time zone, this is {formatEventTime(startsAt)}.</p>
+      )}
     </>
   );
 }

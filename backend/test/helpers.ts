@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll } from 'vitest';
 import { loadConfig } from '../src/shared/config.js';
 import { createPool, type Tx } from '../src/shared/db.js';
-import { DEMO_EVENT_ID, seed } from '../src/shared/seed.js';
+import { DEMO_EVENT_ID, seed } from '../src/seed/seed.js';
 import { TEST_DATABASE_URL } from './test-database.js';
 
 export const testConfig = loadConfig({ DATABASE_URL: TEST_DATABASE_URL, LOG_LEVEL: 'silent' });

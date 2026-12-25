@@ -1,5 +1,9 @@
 export type TierCode = 'VIP' | 'FRONT_ROW' | 'GA';
 
+/**
+ * A concert. The API calls it an "event", so data uses that word. Everything the buyer sees, such as
+ * components and page addresses, says "concert".
+ */
 export interface ConcertEvent {
   id: string;
   name: string;
@@ -45,6 +49,9 @@ export interface Booking {
   serverTime: string;
   items: BookingItem[];
 }
+
+/** The result that the demo asks the simulated payment provider for. */
+export type PaymentOutcome = 'success' | 'failure';
 
 export interface Payment {
   id: string;

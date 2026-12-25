@@ -8,6 +8,8 @@ export interface EventSummary {
   name: string;
   venue: string;
   startsAt: Date;
+  /** The venue's IANA time zone, such as Asia/Tokyo. */
+  timeZone: string;
 }
 
 export interface Tier {
@@ -29,7 +31,8 @@ export interface AvailableTicket {
 
 export async function listEvents(db: Db): Promise<EventSummary[]> {
   const { rows } = await db.query<EventSummary>(
-    'SELECT id, name, venue, starts_at AS "startsAt" FROM events ORDER BY starts_at, id',
+    `SELECT id, name, venue, starts_at AS "startsAt", time_zone AS "timeZone"
+     FROM events ORDER BY starts_at, id`,
   );
   return rows;
 }

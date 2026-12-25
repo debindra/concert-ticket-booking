@@ -27,19 +27,23 @@ async function takeTwoVipTickets(): Promise<void> {
 describe('catalog', () => {
   beforeEach(resetDb);
 
-  it('lists events', async () => {
+  it('lists every concert, soonest first', async () => {
     const response = await get('/api/events');
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({
-      events: [
-        {
-          id: DEMO_EVENT_ID,
-          name: 'Neon Nights Live',
-          venue: 'Riverside Arena, London',
-          startsAt: '2027-03-13T19:30:00.000Z',
-        },
-      ],
+    const { events } = response.json();
+    expect(events[0]).toEqual({
+      id: DEMO_EVENT_ID,
+      name: 'Neon Nights Live',
+      venue: 'Riverside Arena, London',
+      startsAt: '2027-03-13T19:30:00.000Z',
+      timeZone: 'Europe/London',
     });
+    expect(events.map((event: { name: string }) => event.name)).toEqual([
+      'Neon Nights Live',
+      'Midnight Strings',
+      'Desert Echoes',
+      'Paper Lanterns',
+    ]);
   });
 
   it('shows price and availability per tier, most expensive first', async () => {

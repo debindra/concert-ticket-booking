@@ -17,29 +17,62 @@ const TIERS: TierSeed[] = [
   { code: 'GA', priceCents: 1_000, isNumbered: false, rows: ['GA'], seatsPerRow: 500 },
 ];
 
-/** Creates the demo concert. Running it again changes nothing, so existing bookings are safe. */
+/** Concerts around the world. Every one has the same tiers, prices and stock. */
+const EVENTS = [
+  {
+    id: DEMO_EVENT_ID,
+    name: 'Neon Nights Live',
+    venue: 'Riverside Arena, London',
+    startsAt: '2027-03-13T19:30:00Z',
+    timeZone: 'Europe/London',
+  },
+  {
+    id: '8f2a6c1e-3b7d-4e59-a1c4-2d9e7b6f0a32',
+    name: 'Midnight Strings',
+    venue: 'Harbour Hall, Sydney',
+    startsAt: '2027-04-02T09:00:00Z',
+    timeZone: 'Australia/Sydney',
+  },
+  {
+    id: 'c41d9e7a-52b8-4f06-9d3e-7a1b8c2f5e64',
+    name: 'Desert Echoes',
+    venue: 'Canyon Stage, Austin',
+    startsAt: '2027-04-18T01:00:00Z',
+    timeZone: 'America/Chicago',
+  },
+  {
+    id: '2e7b4a90-6c1f-4d38-b5a2-9f0e3d7c8b15',
+    name: 'Paper Lanterns',
+    venue: 'Lantern Dome, Tokyo',
+    startsAt: '2027-05-08T10:00:00Z',
+    timeZone: 'Asia/Tokyo',
+  },
+];
+
+/** Creates the concerts. Running it again changes nothing, so existing bookings are safe. */
 export async function seed(pool: Pool): Promise<void> {
   await withTransaction(pool, async (tx) => {
-    await tx.query(
-      `INSERT INTO events (id, name, venue, starts_at)
-       VALUES ($1, 'Neon Nights Live', 'Riverside Arena, London', '2027-03-13T19:30:00Z')
-       ON CONFLICT DO NOTHING`,
-      [DEMO_EVENT_ID],
-    );
-    for (const tier of TIERS) {
+    for (const event of EVENTS) {
       await tx.query(
-        `INSERT INTO tiers (event_id, code, price_cents, is_numbered)
-         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-        [DEMO_EVENT_ID, tier.code, tier.priceCents, tier.isNumbered],
-      );
-      await tx.query(
-        `INSERT INTO tickets (event_id, tier_code, row_label, seat_no)
-         SELECT $1, $2, row_label, seat_no
-         FROM unnest($3::text[]) AS row_label, generate_series(1, $4::int) AS seat_no
-         ORDER BY row_label, seat_no
+        `INSERT INTO events (id, name, venue, starts_at, time_zone) VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT DO NOTHING`,
-        [DEMO_EVENT_ID, tier.code, tier.rows, tier.seatsPerRow],
+        [event.id, event.name, event.venue, event.startsAt, event.timeZone],
       );
+      for (const tier of TIERS) {
+        await tx.query(
+          `INSERT INTO tiers (event_id, code, price_cents, is_numbered)
+           VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+          [event.id, tier.code, tier.priceCents, tier.isNumbered],
+        );
+        await tx.query(
+          `INSERT INTO tickets (event_id, tier_code, row_label, seat_no)
+           SELECT $1, $2, row_label, seat_no
+           FROM unnest($3::text[]) AS row_label, generate_series(1, $4::int) AS seat_no
+           ORDER BY row_label, seat_no
+           ON CONFLICT DO NOTHING`,
+          [event.id, tier.code, tier.rows, tier.seatsPerRow],
+        );
+      }
     }
   });
 }

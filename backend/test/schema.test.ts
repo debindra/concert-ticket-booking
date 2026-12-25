@@ -7,7 +7,8 @@ const STOCK = { VIP: 20, FRONT_ROW: 50, GA: 500 };
 
 async function countTickets(): Promise<Record<string, number>> {
   const { rows } = await testPool.query<{ tier_code: string; count: number }>(
-    'SELECT tier_code, COUNT(*)::int AS count FROM tickets GROUP BY tier_code',
+    'SELECT tier_code, COUNT(*)::int AS count FROM tickets WHERE event_id = $1 GROUP BY tier_code',
+    [DEMO_EVENT_ID],
   );
   return Object.fromEntries(rows.map((row) => [row.tier_code, row.count]));
 }
@@ -33,8 +34,12 @@ async function insertPayment(bookingId: string, status: string): Promise<void> {
 describe('database', () => {
   beforeEach(resetDb);
 
-  it('seeds 20 VIP, 50 Front Row and 500 GA tickets', async () => {
+  it('seeds several concerts, each with 20 VIP, 50 Front Row and 500 GA tickets', async () => {
     expect(await countTickets()).toEqual(STOCK);
+    const { rows } = await testPool.query('SELECT COUNT(*)::int AS count FROM events');
+    expect(rows[0].count).toBe(4);
+    const tickets = await testPool.query('SELECT COUNT(*)::int AS count FROM tickets');
+    expect(tickets.rows[0].count).toBe(4 * 570);
   });
 
   it('does not add tickets when seeded twice', async () => {

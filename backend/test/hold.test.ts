@@ -7,7 +7,8 @@ import { hold as sendHold, resetDb, testConfig, testPool, type Item } from './he
 
 const app = buildApp({ pool: testPool, config: testConfig });
 
-const hold = (items: Item[], options?: Parameters<typeof sendHold>[2]) => sendHold(app, items, options);
+const hold = (items: Item[], options?: Parameters<typeof sendHold>[2]) =>
+  sendHold(app, items, options);
 
 async function count(sql: string): Promise<number> {
   const { rows } = await testPool.query<{ count: number }>(`SELECT COUNT(*)::int AS count ${sql}`);
@@ -45,7 +46,9 @@ describe('POST /api/bookings', () => {
     const secondsLeft = (Date.parse(booking.expiresAt) - Date.parse(booking.serverTime)) / 1000;
     expect(secondsLeft).toBeGreaterThan(295);
     expect(secondsLeft).toBeLessThanOrEqual(300);
-    expect(await count(`FROM tickets WHERE status = 'held' AND booking_id = '${booking.id}'`)).toBe(5);
+    expect(await count(`FROM tickets WHERE status = 'held' AND booking_id = '${booking.id}'`)).toBe(
+      5,
+    );
   });
 
   it('accepts exactly 8 tickets', async () => {
@@ -53,11 +56,25 @@ describe('POST /api/bookings', () => {
   });
 
   it.each<[string, Item[], string]>([
-    ['9 tickets in total', [{ tier: 'VIP', quantity: 4 }, { tier: 'GA', quantity: 5 }], 'ORDER_LIMIT'],
+    [
+      '9 tickets in total',
+      [
+        { tier: 'VIP', quantity: 4 },
+        { tier: 'GA', quantity: 5 },
+      ],
+      'ORDER_LIMIT',
+    ],
     ['a quantity of zero', [{ tier: 'VIP', quantity: 0 }], 'INVALID_ORDER'],
     ['a negative quantity', [{ tier: 'VIP', quantity: -1 }], 'INVALID_ORDER'],
     ['a fractional quantity', [{ tier: 'VIP', quantity: 1.5 }], 'INVALID_ORDER'],
-    ['a repeated tier', [{ tier: 'GA', quantity: 1 }, { tier: 'GA', quantity: 1 }], 'INVALID_ORDER'],
+    [
+      'a repeated tier',
+      [
+        { tier: 'GA', quantity: 1 },
+        { tier: 'GA', quantity: 1 },
+      ],
+      'INVALID_ORDER',
+    ],
     ['an unknown tier', [{ tier: 'BALCONY', quantity: 1 }], 'INVALID_ORDER'],
     ['no items', [], 'INVALID_ORDER'],
   ])('refuses %s', async (_name, items, code) => {
@@ -129,6 +146,25 @@ describe('POST /api/bookings', () => {
       details: { bookingId: winner?.json().booking.id },
     });
     expect(await count(`FROM tickets WHERE status = 'held'`)).toBe(1);
+  });
+
+  it('lets a user hold tickets for two different concerts', async () => {
+    const { events } = (await app.inject('/api/events')).json();
+    const first = await hold([{ tier: 'VIP', quantity: 2 }], { eventId: events[0].id });
+    const second = await hold([{ tier: 'VIP', quantity: 2 }], { eventId: events[1].id });
+    expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
+    // Each concert has its own seats, so both orders can get A-1 and A-2.
+    const seats = (r: typeof first) =>
+      r
+        .json()
+        .booking.items[0].tickets.map(
+          (t: { rowLabel: string; seatNo: number }) => t.rowLabel + t.seatNo,
+        );
+    expect(seats(first)).toEqual(['A1', 'A2']);
+    expect(seats(second)).toEqual(['A1', 'A2']);
+    expect(first.json().booking.items[0].tickets[0].id).not.toBe(
+      second.json().booking.items[0].tickets[0].id,
+    );
   });
 
   it('holds nothing when part of the order is sold out', async () => {

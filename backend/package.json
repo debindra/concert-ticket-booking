@@ -1,0 +1,32 @@
+{
+  "name": "ticket-booking-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.build.json && cp -R src/shared/migrations dist/shared/",
+    "start": "node dist/server.js",
+    "test": "vitest run",
+    "lint": "eslint . && tsc --noEmit",
+    "migrate": "tsx src/shared/migrate-cli.ts",
+    "seed": "tsx src/shared/seed-cli.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

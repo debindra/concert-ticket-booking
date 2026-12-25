@@ -1,0 +1,174 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { withTransaction, type Db, type Pool, type Tx } from '../../shared/db.js';
+import { AppError } from '../../shared/errors.js';
+import { TIER_CODES, type TierCode } from '../../shared/types.js';
+import { getTiers, type Tier } from '../catalog/index.js';
+import { allocateAny, allocateTogether } from './allocate.js';
+import type { BookingView, HoldInput, OrderItem } from './types.js';
+import { loadBookingView } from './view.js';
+
+export const MAX_TICKETS_PER_ORDER = 8;
+const HOLD_MINUTES = 5;
+/** Enough for a conflicting booking to change state between our insert and our lookup. */
+const MAX_INSERT_ATTEMPTS = 3;
+
+interface HoldResult {
+  booking: BookingView;
+  /** True when this request was a repeat and nothing new was created. */
+  replayed: boolean;
+}
+
+/** Thrown inside the transaction so that every ticket locked so far is released. */
+class NotEnoughTickets extends Error {}
+
+/** Reserves tickets for five minutes. The whole order succeeds, or nothing is held. */
+export async function createHold(pool: Pool, input: HoldInput): Promise<HoldResult> {
+  validateOrder(input.items);
+  // A fixed tier order keeps the request hash the same however the client sorts its items.
+  const items = [...input.items].sort(
+    (a, b) => TIER_CODES.indexOf(a.tier) - TIER_CODES.indexOf(b.tier),
+  );
+  const tiers = await getTiers(pool, input.eventId);
+
+  try {
+    return await withTransaction(pool, (tx) => holdInTransaction(tx, { ...input, items }, tiers));
+  } catch (error) {
+    if (!(error instanceof NotEnoughTickets)) throw error;
+    throw new AppError(409, 'SOLD_OUT', 'There are not enough tickets left for this order.', {
+      remaining: await countRemaining(pool, input.eventId, items),
+    });
+  }
+}
+
+async function holdInTransaction(tx: Tx, input: HoldInput, tiers: Tier[]): Promise<HoldResult> {
+  const tiersByCode = new Map(tiers.map((tier) => [tier.code, tier]));
+  const lines = input.items.map((item) => {
+    const tier = tiersByCode.get(item.tier);
+    if (!tier) throw invalidOrder(`This event has no ${item.tier} tickets.`);
+    return { ...item, unitPriceCents: tier.priceCents, isNumbered: tier.isNumbered };
+  });
+  const totalCents = lines.reduce((sum, line) => sum + line.quantity * line.unitPriceCents, 0);
+
+  const claim = await claimBooking(tx, input, totalCents);
+  if (claim.replayed) {
+    return { booking: await loadBookingView(tx, claim.bookingId), replayed: true };
+  }
+
+  for (const line of lines) {
+    // GA numbers are not places to sit, so only numbered tiers look for neighbouring seats. If a
+    // group cannot sit together, it gets split seats and is told so before paying.
+    const tickets =
+      (line.isNumbered &&
+        (await allocateTogether(tx, input.eventId, line.tier, line.quantity))) ||
+      (await allocateAny(tx, input.eventId, line.tier, line.quantity));
+    if (!tickets) throw new NotEnoughTickets();
+    await tx.query("UPDATE tickets SET status = 'held', booking_id = $1 WHERE id = ANY($2)", [
+      claim.bookingId,
+      tickets.map((ticket) => ticket.id),
+    ]);
+    await tx.query(
+      `INSERT INTO booking_items (booking_id, tier_code, quantity, unit_price_cents)
+       VALUES ($1, $2, $3, $4)`,
+      [claim.bookingId, line.tier, line.quantity, line.unitPriceCents],
+    );
+  }
+  return { booking: await loadBookingView(tx, claim.bookingId), replayed: false };
+}
+
+/**
+ * Creates the booking row, or finds the booking that an earlier copy of this request created.
+ *
+ * Checking first and inserting afterwards would let two simultaneous requests both see "nothing
+ * there yet". Instead we insert, and let the unique indexes decide. A simultaneous duplicate waits
+ * at the INSERT until the first transaction ends: if that one commits, we find its booking below;
+ * if it rolls back, our insert goes ahead.
+ */
+async function claimBooking(
+  tx: Tx,
+  { userId, eventId, idempotencyKey, items }: HoldInput,
+  totalCents: number,
+): Promise<{ bookingId: string; replayed: boolean }> {
+  const requestHash = createHash('sha256')
+    .update(JSON.stringify([eventId.toLowerCase(), items.map((i) => [i.tier, i.quantity])]))
+    .digest('hex');
+
+  for (let attempt = 1; attempt <= MAX_INSERT_ATTEMPTS; attempt++) {
+    const bookingId = randomUUID();
+    const inserted = await tx.query(
+      `INSERT INTO bookings
+         (id, user_id, event_id, status, total_cents, idempotency_key, request_hash, expires_at)
+       VALUES ($1, $2, $3, 'held', $4, $5, $6, now() + make_interval(mins => $7))
+       ON CONFLICT DO NOTHING`,
+      [bookingId, userId, eventId, totalCents, idempotencyKey, requestHash, HOLD_MINUTES],
+    );
+    if (inserted.rowCount === 1) return { bookingId, replayed: false };
+
+    // The insert hit one of two unique rules. First: is this a repeat of an earlier request?
+    const original = await tx.query<{ id: string; requestHash: string }>(
+      `SELECT id, request_hash AS "requestHash" FROM bookings
+       WHERE user_id = $1 AND idempotency_key = $2`,
+      [userId, idempotencyKey],
+    );
+    if (original.rows[0]) {
+      if (original.rows[0].requestHash !== requestHash) {
+        throw new AppError(
+          422,
+          'IDEMPOTENCY_KEY_REUSED',
+          'This idempotency key was already used for a different order.',
+        );
+      }
+      return { bookingId: original.rows[0].id, replayed: true };
+    }
+
+    // Second: does this user already hold tickets for this event?
+    const active = await tx.query<{ id: string }>(
+      `SELECT id FROM bookings WHERE user_id = $1 AND event_id = $2 AND status = 'held'`,
+      [userId, eventId],
+    );
+    if (active.rows[0]) {
+      throw new AppError(409, 'ACTIVE_HOLD', 'You already have tickets on hold for this event.', {
+        bookingId: active.rows[0].id,
+      });
+    }
+    // Neither: the conflicting hold ended just after our insert, so try again.
+  }
+  throw new AppError(503, 'BUSY', 'The system is busy. Please try again.');
+}
+
+function validateOrder(items: OrderItem[]): void {
+  if (items.length === 0) throw invalidOrder('Choose at least one ticket.');
+  if (items.some((item) => !TIER_CODES.includes(item.tier))) throw invalidOrder('Unknown tier.');
+  if (new Set(items.map((item) => item.tier)).size !== items.length) {
+    throw invalidOrder('Each tier may appear only once.');
+  }
+  if (items.some((item) => !Number.isInteger(item.quantity) || item.quantity < 1)) {
+    throw invalidOrder('Each quantity must be a whole number of at least 1.');
+  }
+  const total = items.reduce((sum, item) => sum + item.quantity, 0);
+  if (total > MAX_TICKETS_PER_ORDER) {
+    throw new AppError(
+      422,
+      'ORDER_LIMIT',
+      `An order can have at most ${MAX_TICKETS_PER_ORDER} tickets.`,
+      { max: MAX_TICKETS_PER_ORDER },
+    );
+  }
+}
+
+function invalidOrder(message: string): AppError {
+  return new AppError(422, 'INVALID_ORDER', message);
+}
+
+async function countRemaining(
+  db: Db,
+  eventId: string,
+  items: OrderItem[],
+): Promise<Partial<Record<TierCode, number>>> {
+  const { rows } = await db.query<{ tier: TierCode; count: number }>(
+    `SELECT tier_code AS tier, COUNT(*)::int AS count FROM tickets
+     WHERE event_id = $1 AND status = 'available' GROUP BY tier_code`,
+    [eventId],
+  );
+  const counts = new Map(rows.map((row) => [row.tier, row.count]));
+  return Object.fromEntries(items.map((item) => [item.tier, counts.get(item.tier) ?? 0]));
+}

@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { withTransaction, type Db, type Pool, type Tx } from '../../shared/db.js';
 import { AppError } from '../../shared/errors.js';
 import { TIER_CODES, type TierCode } from '../../shared/types.js';
 import { getTiers, type Tier } from '../catalog/index.js';
 import { allocateAny, allocateTogether } from './allocate.js';
+import { releaseExpired } from './expiry.js';
 import type { BookingView, HoldInput, OrderItem } from './types.js';
 import { loadBookingView } from './view.js';
 
@@ -11,6 +13,8 @@ export const MAX_TICKETS_PER_ORDER = 8;
 const HOLD_MINUTES = 5;
 /** Enough for a conflicting booking to change state between our insert and our lookup. */
 const MAX_INSERT_ATTEMPTS = 3;
+/** How often to try again when tickets are only locked for a moment, not sold. */
+const MAX_RETRIES = 3;
 
 interface HoldResult {
   booking: BookingView;
@@ -20,6 +24,8 @@ interface HoldResult {
 
 /** Thrown inside the transaction so that every ticket locked so far is released. */
 class NotEnoughTickets extends Error {}
+/** The user's previous hold has run out, but nothing has released it yet. */
+class OldHoldNotReleased extends Error {}
 
 /** Reserves tickets for five minutes. The whole order succeeds, or nothing is held. */
 export async function createHold(pool: Pool, input: HoldInput): Promise<HoldResult> {
@@ -30,13 +36,21 @@ export async function createHold(pool: Pool, input: HoldInput): Promise<HoldResu
   );
   const tiers = await getTiers(pool, input.eventId);
 
-  try {
-    return await withTransaction(pool, (tx) => holdInTransaction(tx, { ...input, items }, tiers));
-  } catch (error) {
-    if (!(error instanceof NotEnoughTickets)) throw error;
-    throw new AppError(409, 'SOLD_OUT', 'There are not enough tickets left for this order.', {
-      remaining: await countRemaining(pool, input.eventId, items),
-    });
+  for (let retry = 0; ; retry++) {
+    try {
+      return await withTransaction(pool, (tx) => holdInTransaction(tx, { ...input, items }, tiers));
+    } catch (error) {
+      if (!(error instanceof NotEnoughTickets || error instanceof OldHoldNotReleased)) throw error;
+
+      // Do not depend on the background job: an expired hold may be exactly what we need.
+      await releaseExpired(pool);
+      if (error instanceof NotEnoughTickets) await assertNotSoldOut(pool, input.eventId, items);
+
+      // Enough tickets exist, but other buyers have them locked. Those buyers may still fail and
+      // let go, so saying "sold out" now could be wrong. Wait a moment and look again.
+      if (retry === MAX_RETRIES) throw busy();
+      await sleep(20 + Math.random() * 30);
+    }
   }
 }
 
@@ -121,10 +135,12 @@ async function claimBooking(
     }
 
     // Second: does this user already hold tickets for this event?
-    const active = await tx.query<{ id: string }>(
-      `SELECT id FROM bookings WHERE user_id = $1 AND event_id = $2 AND status = 'held'`,
+    const active = await tx.query<{ id: string; isPastDeadline: boolean }>(
+      `SELECT id, expires_at <= clock_timestamp() AS "isPastDeadline" FROM bookings
+       WHERE user_id = $1 AND event_id = $2 AND status = 'held'`,
       [userId, eventId],
     );
+    if (active.rows[0]?.isPastDeadline) throw new OldHoldNotReleased();
     if (active.rows[0]) {
       throw new AppError(409, 'ACTIVE_HOLD', 'You already have tickets on hold for this event.', {
         bookingId: active.rows[0].id,
@@ -132,7 +148,7 @@ async function claimBooking(
     }
     // Neither: the conflicting hold ended just after our insert, so try again.
   }
-  throw new AppError(503, 'BUSY', 'The system is busy. Please try again.');
+  throw busy();
 }
 
 function validateOrder(items: OrderItem[]): void {
@@ -155,20 +171,24 @@ function validateOrder(items: OrderItem[]): void {
   }
 }
 
+function busy(): AppError {
+  return new AppError(503, 'BUSY', 'Lots of people are booking right now. Please try again.');
+}
+
 function invalidOrder(message: string): AppError {
   return new AppError(422, 'INVALID_ORDER', message);
 }
 
-async function countRemaining(
-  db: Db,
-  eventId: string,
-  items: OrderItem[],
-): Promise<Partial<Record<TierCode, number>>> {
+/** Throws SOLD_OUT, with what is left, if there are too few tickets even counting locked ones. */
+async function assertNotSoldOut(db: Db, eventId: string, items: OrderItem[]): Promise<void> {
   const { rows } = await db.query<{ tier: TierCode; count: number }>(
     `SELECT tier_code AS tier, COUNT(*)::int AS count FROM tickets
      WHERE event_id = $1 AND status = 'available' GROUP BY tier_code`,
     [eventId],
   );
   const counts = new Map(rows.map((row) => [row.tier, row.count]));
-  return Object.fromEntries(items.map((item) => [item.tier, counts.get(item.tier) ?? 0]));
+  if (items.every((item) => (counts.get(item.tier) ?? 0) >= item.quantity)) return;
+  throw new AppError(409, 'SOLD_OUT', 'There are not enough tickets left for this order.', {
+    remaining: Object.fromEntries(items.map((item) => [item.tier, counts.get(item.tier) ?? 0])),
+  });
 }

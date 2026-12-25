@@ -13,7 +13,9 @@
     "test": "vitest run",
     "lint": "eslint . && tsc --noEmit",
     "migrate": "tsx src/shared/migrate-cli.ts",
-    "seed": "tsx src/shared/seed-cli.ts"
+    "seed": "tsx src/shared/seed-cli.ts",
+    "race-demo": "tsx scripts/race-demo.ts",
+    "clear-bookings": "tsx scripts/clear-bookings.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",

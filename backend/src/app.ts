@@ -2,6 +2,12 @@ import cors from '@fastify/cors';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { bookingRoutes } from './modules/booking/index.js';
 import { catalogRoutes } from './modules/catalog/index.js';
+import {
+  createSimulatedProvider,
+  paymentPort,
+  paymentRoutes,
+  type PaymentProvider,
+} from './modules/payment/index.js';
 import type { Config } from './shared/config.js';
 import type { Pool } from './shared/db.js';
 import { AppError } from './shared/errors.js';
@@ -9,10 +15,16 @@ import { AppError } from './shared/errors.js';
 export interface AppDeps {
   pool: Pool;
   config: Config;
+  /** Replaced in tests. */
+  provider?: PaymentProvider;
 }
 
 /** Connects the modules. It does not listen on a port, so tests can call it directly. */
-export function buildApp({ pool, config }: AppDeps): FastifyInstance {
+export function buildApp({
+  pool,
+  config,
+  provider = createSimulatedProvider(),
+}: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: { level: config.logLevel },
     // Reject wrong types instead of quietly converting them, such as "2" to 2.
@@ -27,6 +39,8 @@ export function buildApp({ pool, config }: AppDeps): FastifyInstance {
 
   app.setErrorHandler((error: FastifyError | AppError, request, reply) => {
     if (error instanceof AppError) {
+      // Every 503 we send is temporary, so tell the client when to come back.
+      if (error.status === 503) reply.header('retry-after', '1');
       return reply.status(error.status).send(errorBody(error.code, error.message, error.details));
     }
     // Fastify's own client errors, such as malformed JSON or a failed schema check.
@@ -49,7 +63,8 @@ export function buildApp({ pool, config }: AppDeps): FastifyInstance {
   });
 
   catalogRoutes(app, { pool });
-  bookingRoutes(app, { pool });
+  bookingRoutes(app, { pool, payments: paymentPort });
+  paymentRoutes(app, { pool, provider });
 
   return app;
 }

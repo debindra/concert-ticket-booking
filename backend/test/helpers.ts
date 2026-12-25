@@ -55,3 +55,18 @@ export async function inRolledBackTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> 
     tx.release();
   }
 }
+
+export async function countRows(fromAndWhere: string): Promise<number> {
+  const { rows } = await testPool.query<{ count: number }>(
+    `SELECT COUNT(*)::int AS count FROM ${fromAndWhere}`,
+  );
+  return rows[0]!.count;
+}
+
+/** Moves a booking's deadline into the past, as if five minutes had gone by. */
+export async function passDeadline(bookingId: string): Promise<void> {
+  await testPool.query(
+    "UPDATE bookings SET expires_at = now() - interval '1 second' WHERE id = $1",
+    [bookingId],
+  );
+}

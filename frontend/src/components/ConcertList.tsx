@@ -35,14 +35,15 @@ export function ConcertList({ userId, events }: ConcertListProps) {
   }, []);
   // Concerts that can still be booked come first. Each part stays in date order.
   const isSoldOut = (event: ConcertEvent) => soldOutIds.includes(event.id);
-  const sorted = [...events.filter((event) => !isSoldOut(event)), ...events.filter(isSoldOut)];
+  const upcoming = events.filter((event) => !event.hasStarted);
+  const sorted = [...upcoming.filter((event) => !isSoldOut(event)), ...upcoming.filter(isSoldOut)];
   return (
     <main className="page-width">
       <div className="intro">
         <h1>Upcoming concerts</h1>
         <p>Choose a show and your tickets. We'll hold them while you pay.</p>
       </div>
-      {events.length === 0 ? (
+      {upcoming.length === 0 ? (
         <p className="muted">No concerts are on sale right now. Please check back soon.</p>
       ) : (
         <ul className="concerts" aria-label="Upcoming concerts">

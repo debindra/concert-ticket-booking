@@ -21,7 +21,7 @@ interface Result {
 }
 
 const { events } = await getJson('/api/events');
-const eventId: string = events[0].id;
+const eventId: string = events.find((event: { hasStarted: boolean }) => !event.hasStarted).id;
 const { tickets } = await getJson(`/api/events/${eventId}/tickets?tier=${TIER}`);
 const stock: number = tickets.length;
 const run = randomUUID().slice(0, 8);

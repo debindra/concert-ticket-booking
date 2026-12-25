@@ -28,6 +28,7 @@ export function startFakeServer() {
           venue: 'Riverside Arena, London',
           startsAt: '2027-03-13T19:30:00.000Z',
           timeZone: 'Europe/London',
+          hasStarted: false,
         },
       ],
     },

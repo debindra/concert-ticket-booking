@@ -63,6 +63,13 @@ export async function countRows(fromAndWhere: string): Promise<number> {
   return rows[0]!.count;
 }
 
+/** Moves the demo concert into the past. */
+export async function startDemoEvent(): Promise<void> {
+  await testPool.query("UPDATE events SET starts_at = now() - interval '1 minute' WHERE id = $1", [
+    DEMO_EVENT_ID,
+  ]);
+}
+
 /** Moves a booking's deadline into the past, as if five minutes had gone by. */
 export async function passDeadline(bookingId: string): Promise<void> {
   await testPool.query(

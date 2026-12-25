@@ -8,6 +8,7 @@ import {
   hold as sendHold,
   leaveVipSeats,
   resetDb,
+  startDemoEvent,
   testConfig,
   testPool,
   type Item,
@@ -41,6 +42,23 @@ describe('POST /api/bookings', () => {
     expect(secondsLeft).toBeGreaterThan(295);
     expect(secondsLeft).toBeLessThanOrEqual(300);
     expect(await countRows(`tickets WHERE status = 'held' AND booking_id = '${booking.id}'`)).toBe(5);
+  });
+
+  it('refuses a concert that has started', async () => {
+    await startDemoEvent();
+    const response = await hold([{ tier: 'GA', quantity: 1 }]);
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe('EVENT_STARTED');
+    expect(await countRows('bookings')).toBe(0);
+  });
+
+  it('still answers a repeated request when the concert starts in between', async () => {
+    const send = () => hold([{ tier: 'GA', quantity: 1 }], { key: 'same' });
+    const first = await send();
+    await startDemoEvent();
+    const repeat = await send();
+    expect(repeat.statusCode).toBe(200);
+    expect(repeat.json().booking.id).toBe(first.json().booking.id);
   });
 
   it('accepts exactly 8 tickets', async () => {

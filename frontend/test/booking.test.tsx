@@ -152,6 +152,19 @@ describe('holding tickets', () => {
     expect(await screen.findByText("Order cancelled. You weren't charged.")).toBeVisible();
     expect(screen.getByRole('button', { name: 'Continue to payment' })).toBeVisible();
   });
+
+  it.each([
+    ['the connection drops', () => dropConnection()],
+    ['the server fails', () => apiError(500, 'INTERNAL')],
+  ])('never turns the pay button into "Try again" when cancelling and %s', async (_name, fail) => {
+    server.on('POST', CANCEL, fail);
+    await openPanel();
+    await click('Cancel order');
+    expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't cancel your order.");
+    expect(screen.getByRole('button', { name: 'Pay $200' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled();
+  });
 });
 
 describe('paying', () => {
@@ -337,6 +350,18 @@ describe('coming back to the page', () => {
     expect(await screen.findByText("Checking your payment. Please don't pay again.")).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Booking confirmed' }, RETRY)).toBeVisible();
     expect(server.sent('POST', PAY)).toHaveLength(0);
+  });
+
+  it('does not claim "not charged" when time ran out but the payment is still running', async () => {
+    const expired = makeBooking({ status: 'expired' });
+    let status = 'processing';
+    server.on('GET', BOOKINGS, () => ({ body: { bookings: [expired] } }));
+    server.on('GET', BOOKING, () => ({ body: { booking: expired, payment: payment(status) } }));
+    render(<App />);
+    expect(await screen.findByText("Checking your payment. Please don't pay again.")).toBeVisible();
+    expect(screen.queryByText(/not charged/i)).not.toBeInTheDocument();
+    status = 'refunded';
+    expect(await screen.findByText(/so we refunded you/, {}, RETRY)).toBeVisible();
   });
 
   it("never shows one user's hold to another", async () => {

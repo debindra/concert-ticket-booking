@@ -17,6 +17,9 @@ const AVAILABILITY_TTL_MS = 1000;
 /** Browsers always ask again; a CDN may answer everyone from one copy for a second. */
 const SHARED_CACHE_HEADER = 'public, max-age=0, s-maxage=1';
 
+/** Postgres accepts either case, so without this one event could fill the cache with many keys. */
+const cacheableId = (id: string) => id.toLowerCase();
+
 export function catalogRoutes(app: FastifyInstance, { pool }: { pool: Pool }): void {
   const availability = createTtlCache<TierAvailability[]>(AVAILABILITY_TTL_MS);
   const tickets = createTtlCache<Ticket[]>(AVAILABILITY_TTL_MS);
@@ -24,7 +27,7 @@ export function catalogRoutes(app: FastifyInstance, { pool }: { pool: Pool }): v
   app.get('/api/events', async () => ({ events: await listEvents(pool) }));
 
   app.get<{ Params: { id: string } }>('/api/events/:id/availability', async (request, reply) => {
-    const { id } = request.params;
+    const id = cacheableId(request.params.id);
     const tiers = await availability.get(id, () => getAvailability(pool, id));
     reply.header('cache-control', SHARED_CACHE_HEADER);
     return { tiers };
@@ -42,7 +45,7 @@ export function catalogRoutes(app: FastifyInstance, { pool }: { pool: Pool }): v
       },
     },
     async (request, reply) => {
-      const { id } = request.params;
+      const id = cacheableId(request.params.id);
       const { tier } = request.query;
       const available = await tickets.get(`${id}:${tier}`, () =>
         listAvailableTickets(pool, id, tier),

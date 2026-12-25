@@ -32,9 +32,11 @@ export function BookingPanel(props: BookingPanelProps) {
   if (booking.status === 'confirmed') {
     return <Confirmed event={event} booking={booking} onClose={onClose} />;
   }
-  // Do not say that the hold ended while a payment may still succeed. The server decides that.
+  // While a payment is undecided, do not say that the hold ended or that nothing was charged. That
+  // is also true after the server released the hold: the payment may turn out to need a refund.
   const isUndecided = isPaying || isPaymentUnknown;
-  if (booking.status !== 'held' || (secondsLeft === 0 && !isUndecided)) {
+  const isOver = booking.status !== 'held' || secondsLeft === 0;
+  if (isOver && !isUndecided) {
     return <Ended reason={endReason(booking, payment)} onClose={onClose} />;
   }
   return <Held {...props} secondsLeft={secondsLeft} />;

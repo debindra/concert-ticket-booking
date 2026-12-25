@@ -4,6 +4,7 @@ import { sendUntilAnswered } from '../api/retry';
 import type { BookingWithPayment, OrderItem, PaymentOutcome } from '../api/types';
 import { canStillPay } from '../booking';
 import {
+  CANCEL_UNKNOWN,
   CHECKING_PAYMENT,
   HOLD_CANCELLED,
   messageFor,
@@ -169,7 +170,7 @@ export function useCheckout(userId: string, eventId: string) {
       setInfo(HOLD_CANCELLED);
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
-      setPanelMessage(messageFor(error));
+      setPanelMessage(error.isOutcomeUnknown ? CANCEL_UNKNOWN : { text: messageFor(error).text });
       if (!error.isOutcomeUnknown) await api.booking(userId, id).then(show, () => undefined);
     } finally {
       setActivity(null);

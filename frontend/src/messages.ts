@@ -67,6 +67,10 @@ export const PAYMENT_UNKNOWN = {
   text: "We couldn't check your payment. Please check again: you won't be charged twice.",
   action: 'Check again',
 };
+/** No action: the panel's main button pays, so it must never offer to repeat a cancel. */
+export const CANCEL_UNKNOWN: Message = {
+  text: "We couldn't cancel your order. Please try cancelling again.",
+};
 export const CHECKING_PAYMENT = "Checking your payment. Please don't pay again.";
 export const TRYING_AGAIN = 'Lots of people are booking. Trying again…';
 export const MAY_COME_BACK = 'Some may come back in a few minutes';

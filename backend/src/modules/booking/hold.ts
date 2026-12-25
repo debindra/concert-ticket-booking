@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { withTransaction, type Db, type Pool, type Tx } from '../../shared/db.js';
 import { AppError } from '../../shared/errors.js';
 import { TIER_CODES, type TierCode } from '../../shared/types.js';
-import { getTiers, type Tier } from '../catalog/index.js';
+import { assertNotStarted, getTiers, type Tier } from '../catalog/index.js';
 import { allocate } from './allocate.js';
 import { releaseExpired } from './expiry.js';
 import type { BookingView, HoldInput, OrderItem } from './types.js';
@@ -70,6 +70,8 @@ async function holdInTransaction(tx: Tx, input: HoldInput, tiers: Tier[]): Promi
   if (claim.replayed) {
     return { booking: await loadBookingView(tx, claim.bookingId), replayed: true };
   }
+  // After the replay check, so a retry still finds a hold that was made just before the start.
+  await assertNotStarted(tx, input.eventId);
 
   for (const line of lines) {
     const tickets = await allocate(tx, input.eventId, line);

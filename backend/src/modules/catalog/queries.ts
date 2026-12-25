@@ -10,6 +10,8 @@ export interface EventSummary {
   startsAt: Date;
   /** The venue's IANA time zone, such as Asia/Tokyo. */
   timeZone: string;
+  /** Tickets are no longer sold, but past bookings still need the concert's details. */
+  hasStarted: boolean;
 }
 
 export interface Tier {
@@ -27,10 +29,25 @@ export interface TierAvailability extends Tier {
 
 export async function listEvents(db: Db): Promise<EventSummary[]> {
   const { rows } = await db.query<EventSummary>(
-    `SELECT id, name, venue, starts_at AS "startsAt", time_zone AS "timeZone"
+    `SELECT id, name, venue, starts_at AS "startsAt", time_zone AS "timeZone",
+            starts_at <= now() AS "hasStarted"
      FROM events ORDER BY starts_at, id`,
   );
   return rows;
+}
+
+/** Throws EVENT_STARTED once the event has begun. */
+export async function assertNotStarted(db: Db, eventId: string): Promise<void> {
+  const { rowCount } = await db.query('SELECT 1 FROM events WHERE id = $1 AND starts_at <= now()', [
+    eventId,
+  ]);
+  if (rowCount) {
+    throw new AppError(
+      409,
+      'EVENT_STARTED',
+      'This concert has already started, so its tickets are no longer on sale.',
+    );
+  }
 }
 
 /** The event's tiers, most expensive first. Throws EVENT_NOT_FOUND for an unknown event. */

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { DEMO_EVENT_ID } from '../src/seed/seed.js';
-import { resetDb, testConfig, testPool } from './helpers.js';
+import { resetDb, startDemoEvent, testConfig, testPool } from './helpers.js';
 
 const EVENT_URL = `/api/events/${DEMO_EVENT_ID}`;
 
@@ -37,6 +37,7 @@ describe('catalog', () => {
       venue: 'Riverside Arena, London',
       startsAt: '2027-03-13T19:30:00.000Z',
       timeZone: 'Europe/London',
+      hasStarted: false,
     });
     expect(events.map((event: { name: string }) => event.name)).toEqual([
       'Neon Nights Live',
@@ -44,6 +45,25 @@ describe('catalog', () => {
       'Desert Echoes',
       'Paper Lanterns',
     ]);
+  });
+
+  it('marks a concert that has started, and still lists it for past bookings', async () => {
+    await startDemoEvent();
+    const { events } = (await get('/api/events')).json();
+    expect(events).toHaveLength(4);
+    expect(events[0]).toMatchObject({ id: DEMO_EVENT_ID, hasStarted: true });
+    expect(events[1]).toMatchObject({ hasStarted: false });
+  });
+
+  // Otherwise every spelling of one ID would add its own cache entry, without limit.
+  it('shares one cached answer between upper and lower case IDs', async () => {
+    const app = buildApp({ pool: testPool, config: testConfig });
+    const upperUrl = `/api/events/${DEMO_EVENT_ID.toUpperCase()}`;
+    const paths = ['availability', 'tickets?tier=VIP'];
+    const before = await Promise.all(paths.map((path) => app.inject(`${upperUrl}/${path}`)));
+    await takeTwoVipTickets();
+    const after = await Promise.all(paths.map((path) => app.inject(`${EVENT_URL}/${path}`)));
+    expect(after.map((r) => r.json())).toEqual(before.map((r) => r.json()));
   });
 
   it('shows price and availability per tier, most expensive first', async () => {

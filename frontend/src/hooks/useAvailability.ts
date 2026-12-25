@@ -8,18 +8,25 @@ const REFRESH_MS = 5_000;
 export function useAvailability(eventId: string) {
   const [data, setData] = useState<TierAvailability[] | null>(null);
   const [hasError, setHasError] = useState(false);
-  const latestRequest = useRef(0);
+  const lastStarted = useRef(0);
+  const lastAnswered = useRef(0);
 
   const refresh = useCallback(async () => {
-    const thisRequest = ++latestRequest.current;
+    const thisRequest = ++lastStarted.current;
+    // A slow, older answer must not replace a newer one. Compare with the last answer and not the
+    // last request: on a slow connection a newer request has always started already.
+    const acceptAnswer = () => {
+      if (thisRequest < lastAnswered.current) return false;
+      lastAnswered.current = thisRequest;
+      return true;
+    };
     try {
       const { tiers } = await api.availability(eventId);
-      // A slow, older answer must not replace a newer one.
-      if (thisRequest !== latestRequest.current) return;
+      if (!acceptAnswer()) return;
       setData(tiers);
       setHasError(false);
     } catch {
-      if (thisRequest === latestRequest.current) setHasError(true);
+      if (acceptAnswer()) setHasError(true);
     }
   }, [eventId]);
 

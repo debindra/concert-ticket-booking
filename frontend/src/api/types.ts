@@ -11,6 +11,8 @@ export interface ConcertEvent {
   startsAt: string;
   /** The venue's IANA time zone, such as Asia/Tokyo. */
   timeZone: string;
+  /** Tickets are no longer sold. By the server's clock, because the buyer's may be wrong. */
+  hasStarted: boolean;
 }
 
 export interface TierAvailability {

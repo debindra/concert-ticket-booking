@@ -4,7 +4,7 @@ import { bookingNotFound, bookingNotHeld, paymentInProgress } from './errors.js'
 import type { BookingStatus, BookingView, PaymentPort, PaymentView } from './types.js';
 import { loadBookingView } from './view.js';
 
-const MAX_LISTED_BOOKINGS = 20;
+const MAX_LISTED_ENDED_BOOKINGS = 20;
 
 export interface BookingRow {
   id: string;
@@ -96,11 +96,18 @@ export async function getBooking(
   return { payment, booking: await loadBookingView(db, bookingId) };
 }
 
+/** Newest first. Paid and unpaid bookings are always listed; older ended ones are left out. */
 export async function listBookings(db: Db, userId: string): Promise<BookingView[]> {
   const { rows } = await db.query<{ id: string }>(
-    `SELECT id FROM bookings WHERE user_id = $1 AND cleared_at IS NULL
-     ORDER BY created_at DESC LIMIT $2`,
-    [userId, MAX_LISTED_BOOKINGS],
+    `WITH ended AS (
+       SELECT id FROM bookings
+       WHERE user_id = $1 AND status IN ('cancelled', 'expired') AND cleared_at IS NULL
+       ORDER BY created_at DESC LIMIT $2
+     )
+     SELECT id FROM bookings
+     WHERE user_id = $1 AND (status IN ('held', 'confirmed') OR id IN (SELECT id FROM ended))
+     ORDER BY created_at DESC`,
+    [userId, MAX_LISTED_ENDED_BOOKINGS],
   );
   const bookings: BookingView[] = [];
   for (const { id } of rows) bookings.push(await loadBookingView(db, id));

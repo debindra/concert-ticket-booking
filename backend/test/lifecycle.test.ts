@@ -82,6 +82,19 @@ describe('viewing bookings', () => {
     expect(bookings.map((b: { id: string }) => b.id)).toEqual([second, first]);
   });
 
+  it('always lists paid and unpaid bookings, but only the 20 newest ended ones', async () => {
+    const paid = await holdOne();
+    await testPool.query("UPDATE bookings SET status = 'confirmed' WHERE id = $1", [paid]);
+    const ended: string[] = [];
+    for (let i = 0; i < 21; i++) {
+      const id = await holdOne('asha', 'GA');
+      await cancel(id);
+      ended.unshift(id);
+    }
+    const unpaid = await holdOne();
+    expect(await listedIds()).toEqual([unpaid, ...ended.slice(0, 20), paid]);
+  });
+
   it("returns 404 for another user's, an unknown or a malformed booking", async () => {
     const bens = await holdOne('ben');
     for (const id of [bens, randomUUID(), 'not-a-uuid']) {

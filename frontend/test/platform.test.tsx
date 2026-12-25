@@ -12,6 +12,7 @@ const CONCERTS = [
     venue: 'Riverside Arena, London',
     startsAt: '2027-03-13T19:30:00.000Z',
     timeZone: 'Europe/London',
+    hasStarted: false,
   },
   {
     id: 'event-2',
@@ -19,6 +20,7 @@ const CONCERTS = [
     venue: 'Harbour Hall, Sydney',
     startsAt: '2027-04-02T09:00:00.000Z',
     timeZone: 'Australia/Sydney',
+    hasStarted: false,
   },
 ];
 
@@ -225,6 +227,16 @@ describe('the platform', () => {
       expect(screen.getAllByText('Choose tickets')).toHaveLength(2);
       expect(screen.queryByRole('alert')).toBeNull();
     });
+  });
+
+  it('leaves out a concert that has started', async () => {
+    const [started, next] = CONCERTS;
+    server.on('GET', /^\/api\/events$/, () => ({
+      body: { events: [{ ...started, hasStarted: true }, next] },
+    }));
+    render(<App />);
+    expect(await screen.findByRole('link', { name: /Midnight Strings/ })).toBeVisible();
+    expect(screen.queryByText('Neon Nights Live')).not.toBeInTheDocument();
   });
 
   it('says so when there are no concerts', async () => {

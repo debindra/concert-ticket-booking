@@ -39,11 +39,23 @@ describe('the platform', () => {
     expect(screen.getByRole('link', { name: /Midnight Strings/ })).toBeVisible();
   });
 
-  it('marks a concert that is sold out', async () => {
+  it('marks a concert that is sold out, and does not link to it', async () => {
     server.available.VIP = server.available.FRONT_ROW = server.available.GA = 0;
     render(<App />);
+    expect(await screen.findAllByText('Sold out')).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: 'Neon Nights Live' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Neon Nights Live/ })).toBeNull();
+  });
+
+  it('links to a sold-out concert again when tickets come back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.available.VIP = server.available.FRONT_ROW = server.available.GA = 0;
+    render(<App />);
+    expect(await screen.findAllByText('Sold out')).toHaveLength(2);
+    server.available.GA = 1;
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
     const first = within(await screen.findByRole('link', { name: /Neon Nights Live/ }));
-    expect(await first.findByText('Sold out')).toBeVisible();
+    expect(first.getByText('Choose tickets')).toBeVisible();
   });
 
   describe('the order of the list', () => {
@@ -167,8 +179,10 @@ describe('the platform', () => {
       const first = await card(/Neon Nights Live/);
       expect(await first.findByText('Complete payment')).toBeVisible();
       // The other concert shows that the stock has loaded.
-      expect(await (await card(/Midnight Strings/)).findByText('Sold out')).toBeVisible();
+      expect(await screen.findByText('Sold out')).toBeVisible();
       expect(first.queryByText('Sold out')).toBeNull();
+      expect(screen.getByRole('link', { name: /Neon Nights Live/ })).toBeVisible();
+      expect(screen.queryByRole('link', { name: /Midnight Strings/ })).toBeNull();
     });
 
     it('shows nothing for orders that are paid, ended or out of time', async () => {

@@ -224,8 +224,19 @@ main.page-width {
 }
 
 /* The border, the tear line and its notches all take the rule color, so they change together. */
-.concert-card:hover {
+.concert-card[href]:hover {
   --rule: var(--accent);
+}
+
+/* A sold-out concert is not a link. It stays readable, but looks flat. */
+.concert-card:not([href]) {
+  background: var(--ground);
+}
+
+.concert-card:not([href]),
+.concert-card:not([href]) .date-block,
+.concert-card:not([href]) .date-block span {
+  color: var(--muted);
 }
 
 .concert-main {

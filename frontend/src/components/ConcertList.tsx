@@ -47,6 +47,7 @@ export function ConcertList({ userId, events }: ConcertListProps) {
             <li key={event.id}>
               <ConcertCard
                 event={event}
+                isSoldOut={isSoldOut(event)}
                 unpaid={unpaid.find((booking) => booking.eventId === event.id)}
                 onTimeUp={remove}
                 onSoldOut={markSoldOut}
@@ -66,9 +67,17 @@ interface StubProps {
   onSoldOut: (eventId: string, isSoldOut: boolean) => void;
 }
 
-function ConcertCard({ event, ...stub }: StubProps & { event: ConcertEvent }) {
+interface ConcertCardProps extends StubProps {
+  event: ConcertEvent;
+  isSoldOut: boolean;
+}
+
+function ConcertCard({ event, isSoldOut, ...stub }: ConcertCardProps) {
+  // A sold-out concert has nothing to choose, but the buyer can still pay for their own order.
+  const isLink = !isSoldOut || stub.unpaid !== undefined;
+  // Without an href it is not a link. Another element would remount the stub and lose its stock.
   return (
-    <a className="concert-card" href={concertPath(event.id)}>
+    <a className="concert-card" href={isLink ? concertPath(event.id) : undefined}>
       <div className="concert-main">
         <DateBlock event={event} showYear />
         <div className="concert-details">

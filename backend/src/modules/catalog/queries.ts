@@ -20,6 +20,8 @@ export interface Tier {
 
 export interface TierAvailability extends Tier {
   available: number;
+  /** Reserved but not paid for, so these may come back on sale. */
+  held: number;
   total: number;
 }
 
@@ -51,9 +53,10 @@ export async function getTiers(db: Db, eventId: string): Promise<Tier[]> {
 
 export async function getAvailability(db: Db, eventId: string): Promise<TierAvailability[]> {
   const tiers = await getTiers(db, eventId);
-  const { rows } = await db.query<{ code: TierCode; available: number; total: number }>(
+  const { rows } = await db.query<Pick<TierAvailability, 'code' | 'available' | 'held' | 'total'>>(
     `SELECT tier_code AS code,
             COUNT(*) FILTER (WHERE status = 'available')::int AS available,
+            COUNT(*) FILTER (WHERE status = 'held')::int AS held,
             COUNT(*)::int AS total
      FROM tickets WHERE event_id = $1 GROUP BY tier_code`,
     [eventId],
@@ -62,6 +65,7 @@ export async function getAvailability(db: Db, eventId: string): Promise<TierAvai
   return tiers.map((tier) => ({
     ...tier,
     available: counts.get(tier.code)?.available ?? 0,
+    held: counts.get(tier.code)?.held ?? 0,
     total: counts.get(tier.code)?.total ?? 0,
   }));
 }

@@ -1,4 +1,4 @@
-import { withTransaction, type Pool } from './db.js';
+import { withTransaction, type Pool, type Tx } from './db.js';
 import type { TierCode } from './types.js';
 
 export const DEMO_EVENT_ID = '5b0c1f5e-7c1b-4d43-9a53-0d6f3f0c2a11';
@@ -11,6 +11,14 @@ interface TierSeed {
   seatsPerRow: number;
 }
 
+export interface ConcertSeed {
+  id: string;
+  name: string;
+  venue: string;
+  startsAt: string;
+  timeZone: string;
+}
+
 const TIERS: TierSeed[] = [
   { code: 'VIP', priceCents: 10_000, isNumbered: true, rows: ['A', 'B'], seatsPerRow: 10 },
   { code: 'FRONT_ROW', priceCents: 5_000, isNumbered: true, rows: ['C', 'D'], seatsPerRow: 25 },
@@ -18,7 +26,7 @@ const TIERS: TierSeed[] = [
 ];
 
 /** Concerts around the world. Every one has the same tiers, prices and stock. */
-const EVENTS = [
+const EVENTS: ConcertSeed[] = [
   {
     id: DEMO_EVENT_ID,
     name: 'Neon Nights Live',
@@ -52,27 +60,30 @@ const EVENTS = [
 /** Creates the concerts. Running it again changes nothing, so existing bookings are safe. */
 export async function seed(pool: Pool): Promise<void> {
   await withTransaction(pool, async (tx) => {
-    for (const event of EVENTS) {
-      await tx.query(
-        `INSERT INTO events (id, name, venue, starts_at, time_zone) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT DO NOTHING`,
-        [event.id, event.name, event.venue, event.startsAt, event.timeZone],
-      );
-      for (const tier of TIERS) {
-        await tx.query(
-          `INSERT INTO tiers (event_id, code, price_cents, is_numbered)
-           VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-          [event.id, tier.code, tier.priceCents, tier.isNumbered],
-        );
-        await tx.query(
-          `INSERT INTO tickets (event_id, tier_code, row_label, seat_no)
-           SELECT $1, $2, row_label, seat_no
-           FROM unnest($3::text[]) AS row_label, generate_series(1, $4::int) AS seat_no
-           ORDER BY row_label, seat_no
-           ON CONFLICT DO NOTHING`,
-          [event.id, tier.code, tier.rows, tier.seatsPerRow],
-        );
-      }
-    }
+    for (const event of EVENTS) await createConcert(tx, event);
   });
+}
+
+/** Creates a concert with all its tickets on sale, or does nothing if it exists. */
+export async function createConcert(tx: Tx, event: ConcertSeed): Promise<void> {
+  await tx.query(
+    `INSERT INTO events (id, name, venue, starts_at, time_zone) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT DO NOTHING`,
+    [event.id, event.name, event.venue, event.startsAt, event.timeZone],
+  );
+  for (const tier of TIERS) {
+    await tx.query(
+      `INSERT INTO tiers (event_id, code, price_cents, is_numbered)
+       VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+      [event.id, tier.code, tier.priceCents, tier.isNumbered],
+    );
+    await tx.query(
+      `INSERT INTO tickets (event_id, tier_code, row_label, seat_no)
+       SELECT $1, $2, row_label, seat_no
+       FROM unnest($3::text[]) AS row_label, generate_series(1, $4::int) AS seat_no
+       ORDER BY row_label, seat_no
+       ON CONFLICT DO NOTHING`,
+      [event.id, tier.code, tier.rows, tier.seatsPerRow],
+    );
+  }
 }

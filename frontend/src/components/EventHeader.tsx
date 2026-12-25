@@ -4,6 +4,8 @@ import { HOME_PATH } from '../route';
 import { DateBlock } from './DateBlock';
 
 export function EventHeader({ event }: { event: ConcertEvent }) {
+  const venueTime = formatEventTime(event.startsAt, event.timeZone);
+  const buyerTime = formatEventTime(event.startsAt);
   return (
     <div className="event-header">
       <div className="page-width">
@@ -11,13 +13,15 @@ export function EventHeader({ event }: { event: ConcertEvent }) {
           <span aria-hidden="true">←</span> All concerts
         </a>
         <div className="event-heading">
-          <DateBlock startsAt={event.startsAt} />
+          <DateBlock event={event} />
           <div className="event-title">
             <h1>{event.name}</h1>
             <p>{event.venue}</p>
             <p>
-              <time dateTime={event.startsAt}>{formatEventTime(event.startsAt)}</time> (your time)
+              <time dateTime={event.startsAt}>{venueTime}</time>
+              {buyerTime !== venueTime && ' (venue time)'}
             </p>
+            {buyerTime !== venueTime && <p>{buyerTime} (your time)</p>}
           </div>
         </div>
       </div>

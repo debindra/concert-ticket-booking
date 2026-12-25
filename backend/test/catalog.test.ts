@@ -50,17 +50,22 @@ describe('catalog', () => {
     const response = await get(`${EVENT_URL}/availability`);
     expect(response.json()).toEqual({
       tiers: [
-        { code: 'VIP', priceCents: 10000, isNumbered: true, available: 20, total: 20 },
-        { code: 'FRONT_ROW', priceCents: 5000, isNumbered: true, available: 50, total: 50 },
-        { code: 'GA', priceCents: 1000, isNumbered: false, available: 500, total: 500 },
+        { code: 'VIP', priceCents: 10000, isNumbered: true, available: 20, held: 0, total: 20 },
+        { code: 'FRONT_ROW', priceCents: 5000, isNumbered: true, available: 50, held: 0, total: 50 },
+        { code: 'GA', priceCents: 1000, isNumbered: false, available: 500, held: 0, total: 500 },
       ],
     });
   });
 
-  it('does not count held or sold tickets as available', async () => {
+  it('does not count held or sold tickets as available, and tells them apart', async () => {
     await takeTwoVipTickets();
     const response = await get(`${EVENT_URL}/availability`);
-    expect(response.json().tiers[0]).toMatchObject({ code: 'VIP', available: 18, total: 20 });
+    expect(response.json().tiers[0]).toMatchObject({
+      code: 'VIP',
+      available: 18,
+      held: 1,
+      total: 20,
+    });
   });
 
   it('lists only the available tickets of a tier, in seat order', async () => {

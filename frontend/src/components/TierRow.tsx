@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { TierAvailability } from '../api/types';
 import { formatPrice, TIER_DETAILS, TIER_NAMES } from '../format';
+import { MAY_COME_BACK } from '../messages';
 import { TicketList } from './TicketList';
 
 const FEW_LEFT = 5;
@@ -71,8 +72,8 @@ export function TierRow({ eventId, tier, quantity, canAdd, isLocked, onChange }:
   );
 }
 
-function describeStock({ available, total }: TierAvailability): string {
-  if (available === 0) return 'Sold out';
+function describeStock({ available, held, total }: TierAvailability): string {
+  if (available === 0) return held > 0 ? `All reserved. ${MAY_COME_BACK}.` : 'Sold out';
   if (available <= FEW_LEFT) return `Only ${available} left`;
   return `${available} of ${total} left`;
 }

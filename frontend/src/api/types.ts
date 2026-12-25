@@ -14,6 +14,8 @@ export interface TierAvailability {
   priceCents: number;
   isNumbered: boolean;
   available: number;
+  /** Reserved but not paid for, so these may come back on sale. */
+  held: number;
   total: number;
 }
 

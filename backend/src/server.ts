@@ -3,6 +3,7 @@ import { releaseExpired } from './modules/booking/index.js';
 import { createSimulatedProvider, recoverPayments } from './modules/payment/index.js';
 import { loadConfig } from './shared/config.js';
 import { createPool } from './shared/db.js';
+import { seedDemoSales } from './shared/demo-sales.js';
 import { startJob } from './shared/jobs.js';
 import { migrate } from './shared/migrate.js';
 import { seed } from './shared/seed.js';
@@ -14,6 +15,7 @@ const config = loadConfig();
 const pool = createPool(config);
 await migrate(pool);
 await seed(pool);
+await seedDemoSales(pool);
 
 const provider = createSimulatedProvider();
 const app = buildApp({ pool, config, provider });

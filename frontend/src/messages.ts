@@ -69,4 +69,5 @@ export const PAYMENT_UNKNOWN = {
 };
 export const CHECKING_PAYMENT = "Checking your payment. Please don't pay again.";
 export const TRYING_AGAIN = 'Lots of people are booking. Trying again…';
+export const MAY_COME_BACK = 'Some may come back in a few minutes';
 export const HOLD_CANCELLED = "Order cancelled. You weren't charged.";

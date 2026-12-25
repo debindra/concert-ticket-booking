@@ -30,6 +30,10 @@ export function formatEventTime(iso: string, timeZone?: string): string {
   }).format(new Date(iso));
 }
 
+/** Time left, such as 3:42. */
+export const formatTimeLeft = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
 export const seatName = (ticket: Ticket) => `${ticket.rowLabel}-${ticket.seatNo}`;
 
 export const bookingReference = (booking: Booking) => booking.id.slice(0, 8).toUpperCase();

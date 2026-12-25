@@ -74,6 +74,16 @@ describe('choosing tickets', () => {
     expect(screen.getByRole('button', { name: 'Add one VIP ticket' })).toBeDisabled();
   });
 
+  it('says that a tier may come back while its last tickets are only reserved', async () => {
+    server.available.VIP = 0;
+    server.held.VIP = 2;
+    render(<App />);
+    const vip = await tier('VIP');
+    expect(vip.getByText('All reserved. Some may come back in a few minutes.')).toBeVisible();
+    expect(vip.queryByText('Sold out')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add one VIP ticket' })).toBeDisabled();
+  });
+
   it('lists the available tickets of a tier', async () => {
     render(<App />);
     const toggle = (await tier('VIP')).getByRole('button', { name: 'View seats in VIP' });

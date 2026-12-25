@@ -14,6 +14,7 @@ export function startFakeServer() {
   const calls: Call[] = [];
   const handlers: { method: string; path: RegExp; handler: Handler }[] = [];
   const available = { VIP: 20, FRONT_ROW: 50, GA: 500 };
+  const held = { VIP: 0, FRONT_ROW: 0, GA: 0 };
 
   const on = (method: string, path: RegExp, handler: Handler) =>
     handlers.unshift({ method, path, handler });
@@ -34,15 +35,30 @@ export function startFakeServer() {
   on('GET', /\/availability$/, () => ({
     body: {
       tiers: [
-        { code: 'VIP', priceCents: 10000, isNumbered: true, available: available.VIP, total: 20 },
+        {
+          code: 'VIP',
+          priceCents: 10000,
+          isNumbered: true,
+          available: available.VIP,
+          held: held.VIP,
+          total: 20,
+        },
         {
           code: 'FRONT_ROW',
           priceCents: 5000,
           isNumbered: true,
           available: available.FRONT_ROW,
+          held: held.FRONT_ROW,
           total: 50,
         },
-        { code: 'GA', priceCents: 1000, isNumbered: false, available: available.GA, total: 500 },
+        {
+          code: 'GA',
+          priceCents: 1000,
+          isNumbered: false,
+          available: available.GA,
+          held: held.GA,
+          total: 500,
+        },
       ],
     },
   }));
@@ -76,6 +92,7 @@ export function startFakeServer() {
   return {
     calls,
     available,
+    held,
     on,
     sent: (method: string, path: RegExp) =>
       calls.filter((call) => call.method === method && path.test(call.path)),

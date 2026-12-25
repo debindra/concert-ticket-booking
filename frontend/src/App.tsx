@@ -79,7 +79,7 @@ export function App() {
       ) : route.page === 'bookings' ? (
         <MyBookings key={userId} userId={userId} events={events} />
       ) : route.page === 'home' ? (
-        <ConcertList events={events} />
+        <ConcertList userId={userId} events={events} />
       ) : event ? (
         <>
           <EventHeader event={event} />

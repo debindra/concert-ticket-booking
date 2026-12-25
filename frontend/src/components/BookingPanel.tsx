@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Booking, ConcertEvent, Payment } from '../api/types';
-import { bookingReference, formatEventTime, formatPrice } from '../format';
+import { bookingReference, formatEventTime, formatPrice, formatTimeLeft } from '../format';
 import { useCountdown } from '../hooks/useCountdown';
 import type { Message } from '../messages';
 import { BookingTickets } from './BookingTickets';
@@ -54,7 +54,7 @@ function Held({
   const [simulate, setSimulate] = useState<'success' | 'failure'>('success');
   const isBusy = isPaying || isCancelling;
   const isLastMinute = secondsLeft <= WARNING_SECONDS;
-  const time = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
+  const time = formatTimeLeft(secondsLeft);
 
   // Buyers often switch tabs to find their card, so the tab itself shows the time left.
   useEffect(() => {

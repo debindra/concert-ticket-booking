@@ -3,7 +3,6 @@
   --ground: #f4f5f6;
   --surface: #ffffff;
   --rule: #d9dee1;
-  --hover: #f9fafa;
   --text: #17242a;
   --muted: #55666e;
 
@@ -186,7 +185,6 @@ main.page-width {
 
 /* Home: the list of concerts */
 
-.intro,
 .page-heading {
   display: flex;
   flex-wrap: wrap;
@@ -196,47 +194,108 @@ main.page-width {
   margin-bottom: 1.25rem;
 }
 
+.intro {
+  margin-bottom: 1.5rem;
+}
+
+.intro h1 {
+  font-size: 2rem;
+}
+
 .intro p {
-  margin-top: 0.25rem;
+  margin-top: 0.5rem;
   color: var(--muted);
 }
 
-.concerts li + li {
-  border-top: 1px solid var(--rule);
+.concerts {
+  display: grid;
+  gap: 1rem;
 }
 
-.concert-row {
+/* Each concert looks like the ticket it sells, with the price on the stub. */
+.concert-card {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 0.25rem 1rem;
-  align-items: center;
-  padding: 1rem var(--gutter);
+  grid-template-columns: minmax(0, 1fr) 13rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
   color: var(--text);
   text-decoration: none;
 }
 
-.concert-row:hover {
-  background: var(--hover);
+/* The border, the tear line and its notches all take the rule color, so they change together. */
+.concert-card:hover {
+  --rule: var(--accent);
 }
 
-.concert-row:focus-visible {
-  outline-offset: -3px;
+.concert-main {
+  display: flex;
+  gap: var(--gutter);
+  align-items: center;
+  padding: 1.25rem var(--gutter);
+}
+
+.concert-details {
+  min-width: 0;
+}
+
+.concert-details h2 {
+  margin-bottom: 0.25rem;
+  font-size: var(--text-lg);
 }
 
 .concert-details p {
   font-size: var(--text-sm);
 }
 
+.concert-stub {
+  display: grid;
+  gap: 0.75rem;
+  align-content: center;
+  /* Tall enough for the price and the stock, so nothing moves when they load. */
+  min-height: 9rem;
+  padding: 1.25rem var(--gutter);
+}
+
 .concert-status {
   display: grid;
-  justify-items: end;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
-.row-arrow {
-  color: var(--muted);
+.concert-status strong {
   font-size: var(--text-lg);
-  line-height: 1;
+  line-height: 1.3;
+}
+
+.concert-status .concert-sold-out {
+  color: var(--muted);
+}
+
+/* It looks like a button, but the whole card is the link. */
+.concert-action {
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* The tint makes an unpaid order easy to find in the list. */
+.concert-stub-unpaid {
+  border-radius: 0 5px 5px 0;
+  background: var(--urgent-tint);
+}
+
+.concert-stub-unpaid .concert-action {
+  padding-inline: 0.5rem;
+}
+
+.concert-card:hover .concert-action {
+  background: var(--accent-dark);
 }
 
 .date-block {
@@ -258,6 +317,15 @@ main.page-width {
 
 .date-block strong {
   font-size: var(--text-lg);
+}
+
+.date-block small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.concert-card .date-block strong {
+  font-size: 2rem;
 }
 
 .not-found {
@@ -368,7 +436,6 @@ main.page-width {
 
 /* Tiers */
 
-.concerts,
 .tiers,
 .booking-list,
 .stub {
@@ -377,7 +444,6 @@ main.page-width {
   background: var(--surface);
 }
 
-.concerts,
 .tiers,
 .booking-list {
   overflow: hidden;
@@ -855,14 +921,15 @@ main.page-width {
   padding: 1.5rem;
 }
 
-.paper-stub {
+.paper-stub,
+.concert-stub {
   position: relative;
   border-left: 2px dashed var(--rule);
 }
 
 /* A notch at each end of the tear line. */
-.paper-stub::before,
-.paper-stub::after {
+:is(.paper-stub, .concert-stub)::before,
+:is(.paper-stub, .concert-stub)::after {
   content: '';
   position: absolute;
   left: -11px;
@@ -873,12 +940,12 @@ main.page-width {
   background: var(--ground);
 }
 
-.paper-stub::before {
+:is(.paper-stub, .concert-stub)::before {
   top: -11px;
   clip-path: inset(50% 0 0);
 }
 
-.paper-stub::after {
+:is(.paper-stub, .concert-stub)::after {
   bottom: -11px;
   clip-path: inset(0 0 50%);
 }
@@ -1040,17 +1107,50 @@ main.page-width {
     grid-template-columns: 1fr;
   }
 
-  .concert-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+  .intro h1 {
+    font-size: var(--text-xl);
   }
 
-  /* The price moves under the concert, where there is room for it. */
-  .concert-status {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 0.75rem;
-    align-items: baseline;
-    grid-area: 2 / 2;
+  /* The stub moves below the concert, so the ticket tears across instead of down. */
+  .concert-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .concert-main {
+    padding-block: 1rem;
+  }
+
+  .concert-stub {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    min-height: 5rem;
+    padding-block: 0.75rem;
+    border-top: 2px dashed var(--rule);
+    border-left: 0;
+  }
+
+  .concert-stub-unpaid {
+    border-radius: 0 0 5px 5px;
+  }
+
+  .concert-stub-unpaid .concert-action {
+    padding-inline: 1rem;
+  }
+
+  .concert-stub::before,
+  .concert-stub::after {
+    top: -11px;
+    bottom: auto;
+  }
+
+  .concert-stub::before {
+    clip-path: inset(0 0 0 50%);
+  }
+
+  .concert-stub::after {
+    right: -11px;
+    left: auto;
+    clip-path: inset(0 50% 0 0);
   }
 
   /* Once tickets are chosen, the total and the button stay within reach. */

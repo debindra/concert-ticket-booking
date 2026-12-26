@@ -4,7 +4,7 @@ A small app for booking concert tickets. You pick a concert, choose how many tic
 
 The main goal is simple: **the same ticket is never sold to two people**, even when hundreds of people click at the same moment.
 
-![Booking page with the three ticket tiers](docs/images/booking-page.png)
+![Booking flow: the list of upcoming concerts, choosing tickets, the payment page and the confirmed booking](docs/images/booking-flow.gif)
 
 **Built with:** React, TypeScript, Node.js (Fastify) and Postgres.
 
@@ -226,6 +226,16 @@ backend/src/shared            database, settings and errors
 backend/test                  backend tests, run on a real Postgres
 frontend/src                  the website
 ```
+
+## How I used AI tools
+
+I built this with Claude Code as an assistant. I did not accept its output without checking it.
+
+- **I wrote the design first.** The approved design is in [`docs/superpowers/specs`](docs/superpowers/specs/2026-12-25-ticket-booking-design.md). The assistant wrote code from that document, one step at a time.
+- **The important decisions are mine.** One row per ticket, `FOR UPDATE SKIP LOCKED`, hold first and then pay, and plain SQL so the locking is easy to review.
+- **Tests decide if the code is correct, not the assistant.** The backend tests run on a real Postgres. [`concurrency.test.ts`](backend/test/concurrency.test.ts) sends 500 buyers at 50 tickets, and the race demo above repeats this against the running app.
+- **I read every change before committing it.**
+- **The assistant works under written rules.** [`CLAUDE.md`](CLAUDE.md) lists the rules it must not break, [`.claude/settings.json`](.claude/settings.json) limits which commands it can run without asking, and [`.claude/skills`](.claude/skills) holds a short guideline for keeping changes small and verified.
 
 ## What I would do next
 

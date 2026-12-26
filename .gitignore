@@ -8,3 +8,7 @@ coverage/
 
 # The assignment brief is not ours to republish
 *.pdf
+
+# Personal Claude Code settings
+.claude/settings.local.json
+CLAUDE.local.md

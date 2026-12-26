@@ -4,6 +4,8 @@ A small app for booking concert tickets. You pick a concert, choose how many tic
 
 The main goal is simple: **the same ticket is never sold to two people**, even when hundreds of people click at the same moment.
 
+![Booking page with the three ticket tiers](docs/images/booking-page.png)
+
 **Built with:** React, TypeScript, Node.js (Fastify) and Postgres.
 
 | Tier | Price | Tickets per concert |

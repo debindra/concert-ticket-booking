@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { describe, expect, it, onTestFinished } from 'vitest';
-import { createPool, withTransaction } from '../src/shared/db.js';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { createPool, warmUp, withTransaction } from '../src/shared/db.js';
 import { testConfig, testPool } from './helpers.js';
 
 /** Passes data on to the test database until `freeze` is called, then silently drops it all. */
@@ -60,5 +60,24 @@ describe('database connections', () => {
       sleep(4000, 'still waiting'),
     ]);
     expect(result).toBe('gave up');
+  });
+
+  it('opens every connection before the first request', async () => {
+    const pool = createPool(testConfig);
+    onTestFinished(() => pool.end());
+    await warmUp(pool);
+    expect(pool.totalCount).toBe(20);
+    expect(pool.idleCount).toBe(20);
+  });
+
+  // Otherwise the first buyers after a quiet minute would all wait for new connections.
+  it('keeps its connections open through a quiet time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const pool = createPool(testConfig);
+    onTestFinished(() => pool.end());
+    await warmUp(pool);
+    vi.advanceTimersByTime(60_000);
+    expect(pool.totalCount).toBe(20);
   });
 });

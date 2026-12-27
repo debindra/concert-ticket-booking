@@ -1,5 +1,7 @@
 # Concert Ticket Booking
 
+[![CI](https://github.com/debindra/concert-ticket-booking/actions/workflows/ci.yml/badge.svg)](https://github.com/debindra/concert-ticket-booking/actions/workflows/ci.yml)
+
 A small app for booking concert tickets. You pick a concert, choose how many tickets you want, and the app holds them for 5 minutes while you pay.
 
 The main goal is simple: **the same ticket is never sold to two people**, even when hundreds of people click at the same moment.
@@ -69,6 +71,10 @@ cd backend && npm test
 cd frontend && npm test
 ```
 
+- **Backend:** picking and holding tickets, the full life of a booking (hold, pay, cancel, run out of time), payments and their recovery, repeated requests with the same `Idempotency-Key`, and a concurrency test that sends 500 buyers at 50 tickets.
+- **Frontend:** choosing tickets, the booking and payment screens, the countdown and the printed ticket.
+- GitHub Actions runs lint, the tests and the build on every push.
+
 ## How double-booking is prevented
 
 Every ticket is one row in the database. A ticket is `available`, `held` or `sold`, and it can belong to only one booking.
@@ -118,12 +124,12 @@ Tickets held                48
 Told "sold out" or "busy"   452
 Unexpected errors           0
 Tickets given out twice     0
-95% of answers within       739 ms
+95% of answers within       311 ms
 
 PASSED: no ticket was double-booked.
 ```
 
-I ran it three times right after a fresh build and no ticket was given out twice. 95% of the answers came back within 739 ms on the first run, then 340 ms and 324 ms. This is a hard test: all 500 requests hit one server at the same instant. [Where the time goes](#where-the-time-goes-in-a-rush) explains these numbers.
+No ticket was given out twice in any run. A usual run answers 95% of the buyers within 297 to 340 ms. The first run or two after a start or a long quiet time are slower, 511 to 739 ms. This is a hard test: all 500 requests hit one server at the same instant. [Where the time goes](#where-the-time-goes-in-a-rush) explains these numbers.
 
 ## How a booking works
 
@@ -201,7 +207,7 @@ The design does not change, only the number of copies. Postgres stays the one pl
 
 ### Where the time goes in a rush
 
-I measured this on my laptop by sending different numbers of buyers at the same moment for the same 48 Front Row tickets. Each cell is the range of two runs. The first version of the code was too slow for buyers who lose, so I changed it. The table shows both.
+I sent different numbers of buyers at the same moment for the same 48 Front Row tickets, on my laptop. The first version was too slow for buyers who lose, so I changed it.
 
 | Buyers at once | 95% of answers within, before | After the change |
 |---|---|---|
@@ -210,35 +216,17 @@ I measured this on my laptop by sending different numbers of buyers at the same 
 | 250 | 244 to 337 ms | 194 to 237 ms |
 | 500 | 399 to 459 ms | 301 to 311 ms |
 
-What the first measurement showed:
+- **The work for one booking is small:** about 25 ms when nobody waits.
+- **The rest is waiting in line** for one of the 20 database connections. Buyers who lose waited longest, because they needed a connection four times.
+- **What I changed:** buyers who fail at the same moment now share one release of old holds and one count ([`shared-run.ts`](backend/src/shared/shared-run.ts)). Holding a ticket still locks rows in the buyer's own transaction, so this has no effect on who gets a ticket. The backend also opens all its database connections at start.
+- **What is still slow:** the first rush after a start or a long quiet time, and the line itself, which grows with the crowd. More backend copies and the waiting room are the fix.
 
-- **The work for one booking is small.** With 20 buyers nobody waits, because there are 20 database connections.
-- **The rest was waiting for a database connection.** To check this, I added timers to the booking code for a short time and sent 500 buyers four times. A buyer who lost spent 336 to 359 ms in the booking code on average. Of that, 183 to 270 ms was waiting for one of the 20 connections before a transaction could start. With 20 buyers that wait was 0 ms.
-- **Buyers who lose waited longest.** A winner needs a connection twice. A loser needed one four times: to read the prices, to try the booking, to release any holds that have run out, and to count again. The last two make sure it does not say "sold out" while tickets are about to come back. Each time, the loser waited in line again. Those two steps took 146 to 170 ms per loser, and in a rush most buyers lose, so they decide the 95% number.
-- **The retry pauses played no part.** The backend pauses 20 to 50 ms and tries again only when tickets exist but other buyers have them locked. In these runs that never happened: every request got its answer on the first try.
-
-What I changed:
-
-- **Buyers who fail at the same moment now share one release and one count** ([`shared-run.ts`](backend/src/shared/shared-run.ts)). Before, 452 losers ran the same two queries 452 times. A buyer never uses a result that is older than its own failed attempt, so it gets the same answer as before. Only the reading and the tidying up are shared. Holding a ticket still locks rows in the buyer's own transaction, so this has no effect on who gets a ticket.
-- With 500 buyers, the 452 losers now have their answer within 302 to 312 ms, and the 48 winners within 174 ms.
-- **The backend opens all 20 database connections before it takes requests, and keeps them open.** Before, the pool closed a connection after 10 quiet seconds, so the first buyers after any quiet moment had to wait for new ones. This helped the first rush after a start less than I hoped: see below.
-
-What is still slow:
-
-- **The first rush after a start.** Over four fresh starts, the first race demo run took 557 to 739 ms. Later runs took 297 to 340 ms. Before the connections were opened at start-up, the first run took 757 to 830 ms, so opening connections was only a small part of it. My guess for the rest is code and database connections that have not done this work before, but I have not measured it.
-- **The line itself.** The time still grows with the crowd, because 500 requests share one Node.js process and 20 database connections.
-
-What I would change next, in this order:
-
-1. Run more backend copies behind PgBouncer. This shortens the line directly.
-2. Add the waiting room, so that one server never gets 500 requests in the same instant.
-3. Find out what makes the first rush slow, and if it is cold code, send a few practice bookings before a new copy takes traffic.
-4. Answer "sold out" at once when the 1-second ticket count already says zero. The downside: a buyer could be told "sold out" up to a second before a released ticket comes back.
+The full measurements are in [`docs/performance.md`](docs/performance.md).
 
 ### Users around the world
 
 - The website and ticket counts are served from a CDN close to the user.
-- Each concert has one home region where all its bookings are saved. This keeps one source of truth. People far away wait a little longer when they book.
+- Each concert has one home region where all its bookings are saved. This keeps one source of truth. The cost is that someone far away waits about a quarter of a second longer when they book. I chose this over saving bookings in several regions, because two regions that both accept bookings can sell the same ticket twice.
 - Times are stored in UTC. A concert page shows the venue's time, and also your local time when it is different.
 
 ### 99.99% availability
@@ -275,7 +263,7 @@ The one thing I would never trade for availability is the single owner per ticke
 - Payment happens after the hold, and no locks are kept while waiting for the payment provider.
 - For someone far away, I expect about 250 ms for the network and 50 ms for the server and database. That leaves about 200 ms to spare.
 
-A sudden rush on one server can go over 500 ms, as the first race demo run after a start shows. The cause is waiting in line, not slow queries: see [Where the time goes](#where-the-time-goes-in-a-rush). More servers and the waiting room are there to handle that. I would run a proper load test before trusting these numbers.
+A sudden rush on one server can go over 500 ms, as the first race demo runs after a start show. The cause is waiting in line, not slow queries: see [Where the time goes](#where-the-time-goes-in-a-rush). More servers and the waiting room are there to handle that. I would run a proper load test before trusting these numbers.
 
 ## API
 
@@ -327,7 +315,9 @@ I built this with Claude Code as an assistant. I did not accept its output witho
 
 ## What I would do next
 
+- Run more backend copies behind PgBouncer and add a waiting room for popular concerts
+- Find out why the first rush after a start is slow
+- Run load tests and add monitoring
 - Add real login and a real payment provider
 - Limit how many tickets one person can buy across several orders
 - Let people choose their exact seats on a map
-- Run load tests and add monitoring

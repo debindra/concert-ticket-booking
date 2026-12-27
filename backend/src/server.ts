@@ -4,7 +4,7 @@ import { createSimulatedProvider, recoverPayments } from './modules/payment/inde
 import { seedDemoSales } from './seed/demo-sales.js';
 import { seed } from './seed/seed.js';
 import { loadConfig } from './shared/config.js';
-import { createPool } from './shared/db.js';
+import { createPool, warmUp } from './shared/db.js';
 import { startJob } from './shared/jobs.js';
 import { migrate } from './shared/migrate.js';
 
@@ -30,6 +30,8 @@ const stopRecovery = startJob(
   () => recoverPayments({ pool, provider }, logPaymentError),
   logPaymentError,
 );
+// The health check answers only once the server listens, so no buyer arrives before this is done.
+await warmUp(pool);
 await app.listen({ port: config.port, host: '0.0.0.0' });
 
 /** Finishes the work in progress before exiting, so a deployment never cuts off a booking. */

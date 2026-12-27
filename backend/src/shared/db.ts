@@ -7,6 +7,7 @@ export type Tx = pg.PoolClient;
 /** Anything that can run a query: the pool, or an open transaction. */
 export type Db = Pool | Tx;
 
+const POOL_SIZE = 20;
 const QUERY_TIMEOUT_MS = 10_000;
 /** Lets the database cancel a slow query first, which keeps the connection usable. */
 const TIMEOUT_MARGIN_MS = 1_000;
@@ -17,7 +18,10 @@ export function createPool(
 ): Pool {
   const pool = new pg.Pool({
     connectionString: config.databaseUrl,
-    max: 20,
+    max: POOL_SIZE,
+    // By default the pool closes a connection that has not been used for 10 seconds. Then the first
+    // buyers after every quiet moment would wait for new connections, so all of them stay open.
+    min: POOL_SIZE,
     // Fail a request rather than let it queue forever when the database is overloaded.
     connectionTimeoutMillis: 10_000,
     // The database stops a slow query. If the database itself goes silent, we stop waiting for it.
@@ -54,4 +58,15 @@ export async function withTransaction<T>(pool: Pool, fn: (tx: Tx) => Promise<T>)
     // A connection that could not roll back is discarded, not reused.
     tx.release(broken);
   }
+}
+
+/**
+ * Opens every connection of the pool, so that the first buyers after a start do not wait for it.
+ * Call it before the server starts to listen.
+ */
+export async function warmUp(pool: Pool): Promise<void> {
+  const connections = await Promise.all(
+    Array.from({ length: pool.options.max }, () => pool.connect()),
+  );
+  for (const connection of connections) connection.release();
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { releaseExpired } from '../src/modules/booking/index.js';
 import {
@@ -93,6 +93,34 @@ describe('viewing bookings', () => {
     }
     const unpaid = await holdOne();
     expect(await listedIds()).toEqual([unpaid, ...ended.slice(0, 20), paid]);
+  });
+
+  it('lists each booking with its own tickets', async () => {
+    const first = await holdOne('asha', 'VIP');
+    await testPool.query("UPDATE bookings SET status = 'confirmed' WHERE id = $1", [first]);
+    const second = (await hold(app, [{ tier: 'FRONT_ROW', quantity: 2 }, { tier: 'GA', quantity: 3 }]))
+      .json().booking.id;
+
+    const { bookings } = (await get('/api/bookings')).json();
+    expect(bookings.map((b: { id: string }) => b.id)).toEqual([second, first]);
+    for (const listed of bookings) {
+      const { booking } = (await get(`/api/bookings/${listed.id}`)).json();
+      expect({ ...listed, serverTime: null }).toEqual({ ...booking, serverTime: null });
+    }
+  });
+
+  it('needs no more queries for a long list than for a short one', async () => {
+    const queries = vi.spyOn(testPool, 'query');
+    onTestFinished(() => queries.mockRestore());
+    await cancel(await holdOne());
+    queries.mockClear();
+    expect(await listedIds()).toHaveLength(1);
+    const forOne = queries.mock.calls.length;
+
+    for (let i = 0; i < 4; i++) await cancel(await holdOne());
+    queries.mockClear();
+    expect(await listedIds()).toHaveLength(5);
+    expect(queries.mock.calls.length).toBe(forOne);
   });
 
   it("returns 404 for another user's, an unknown or a malformed booking", async () => {

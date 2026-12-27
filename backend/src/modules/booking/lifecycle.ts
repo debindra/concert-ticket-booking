@@ -2,7 +2,7 @@ import { withTransaction, type Db, type Pool, type Tx } from '../../shared/db.js
 import { isUuid } from '../../shared/uuid.js';
 import { bookingNotFound, bookingNotHeld, paymentInProgress } from './errors.js';
 import type { BookingStatus, BookingView, PaymentPort, PaymentView } from './types.js';
-import { loadBookingView } from './view.js';
+import { loadBookingView, loadBookingViews } from './view.js';
 
 const MAX_LISTED_ENDED_BOOKINGS = 20;
 
@@ -109,9 +109,7 @@ export async function listBookings(db: Db, userId: string): Promise<BookingView[
      ORDER BY created_at DESC`,
     [userId, MAX_LISTED_ENDED_BOOKINGS],
   );
-  const bookings: BookingView[] = [];
-  for (const { id } of rows) bookings.push(await loadBookingView(db, id));
-  return bookings;
+  return loadBookingViews(db, rows.map((row) => row.id));
 }
 
 /**

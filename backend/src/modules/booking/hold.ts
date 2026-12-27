@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { withTransaction, type Db, type Pool, type Tx } from '../../shared/db.js';
 import { AppError } from '../../shared/errors.js';
+import { createSharedRun } from '../../shared/shared-run.js';
 import { TIER_CODES, type TierCode } from '../../shared/types.js';
 import { assertNotStarted, getTiers, type Tier } from '../catalog/index.js';
 import { allocate } from './allocate.js';
@@ -45,8 +46,12 @@ export async function createHold(pool: Pool, input: HoldInput): Promise<HoldResu
       if (!(error instanceof NotEnoughTickets || error instanceof OldHoldNotReleased)) throw error;
 
       // Do not depend on the background job: an expired hold may be exactly what we need.
-      await releaseExpired(pool);
-      if (error instanceof NotEnoughTickets) await assertNotSoldOut(pool, input.eventId, items);
+      const shared = sharedWork(pool);
+      await shared.release('all', () => releaseExpired(pool));
+      if (error instanceof NotEnoughTickets) {
+        const eventId = input.eventId.toLowerCase();
+        assertNotSoldOut(await shared.count(eventId, () => countAvailable(pool, eventId)), items);
+      }
 
       // What stopped us may be gone in a moment. Either the user's old hold was just released, or
       // enough tickets exist but other buyers have them locked. Those buyers may still fail and let
@@ -184,14 +189,44 @@ function invalidOrder(message: string): AppError {
   return new AppError(422, 'INVALID_ORDER', message);
 }
 
-/** Throws SOLD_OUT, with what is left, if there are too few tickets even counting locked ones. */
-async function assertNotSoldOut(db: Db, eventId: string, items: OrderItem[]): Promise<void> {
+type TicketCounts = Map<TierCode, number>;
+
+interface SharedWork {
+  release: ReturnType<typeof createSharedRun<number>>;
+  count: ReturnType<typeof createSharedRun<TicketCounts>>;
+}
+const sharedWorkByPool = new WeakMap<Pool, SharedWork>();
+
+/**
+ * In a rush, hundreds of buyers fail in the same moment, and each one used to release old holds and
+ * count the tickets by itself: the same two queries, hundreds of times, all queueing for a database
+ * connection. Now the buyers who fail together share one release and one count. Each still gets a
+ * result that is newer than its own failed attempt, so the answer it receives is the same.
+ *
+ * This shares only the reading and the tidying up. Holding a ticket still locks rows in the
+ * buyer's own transaction, so it has no effect on who gets a ticket.
+ */
+function sharedWork(pool: Pool): SharedWork {
+  let work = sharedWorkByPool.get(pool);
+  if (!work) {
+    work = { release: createSharedRun(), count: createSharedRun() };
+    sharedWorkByPool.set(pool, work);
+  }
+  return work;
+}
+
+/** Tickets that are not held or sold, per tier. It counts the ones other buyers have locked too. */
+async function countAvailable(db: Db, eventId: string): Promise<TicketCounts> {
   const { rows } = await db.query<{ tier: TierCode; count: number }>(
     `SELECT tier_code AS tier, COUNT(*)::int AS count FROM tickets
      WHERE event_id = $1 AND status = 'available' GROUP BY tier_code`,
     [eventId],
   );
-  const counts = new Map(rows.map((row) => [row.tier, row.count]));
+  return new Map(rows.map((row) => [row.tier, row.count]));
+}
+
+/** Throws SOLD_OUT, with what is left, if there are too few tickets even counting locked ones. */
+function assertNotSoldOut(counts: TicketCounts, items: OrderItem[]): void {
   if (items.every((item) => (counts.get(item.tier) ?? 0) >= item.quantity)) return;
   throw new AppError(409, 'SOLD_OUT', 'There are not enough tickets left for this order.', {
     remaining: Object.fromEntries(items.map((item) => [item.tier, counts.get(item.tier) ?? 0])),

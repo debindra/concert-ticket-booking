@@ -118,12 +118,12 @@ Tickets held                48
 Told "sold out" or "busy"   452
 Unexpected errors           0
 Tickets given out twice     0
-95% of answers within       757 ms
+95% of answers within       739 ms
 
 PASSED: no ticket was double-booked.
 ```
 
-I ran it three times right after a fresh build and no ticket was given out twice. 95% of the answers came back within 757 ms on the first run, then 337 ms and 364 ms. This is a hard test: all 500 requests hit one server at the same instant. [Where the time goes](#where-the-time-goes-in-a-rush) explains these numbers.
+I ran it three times right after a fresh build and no ticket was given out twice. 95% of the answers came back within 739 ms on the first run, then 340 ms and 324 ms. This is a hard test: all 500 requests hit one server at the same instant. [Where the time goes](#where-the-time-goes-in-a-rush) explains these numbers.
 
 ## How a booking works
 
@@ -221,17 +221,18 @@ What I changed:
 
 - **Buyers who fail at the same moment now share one release and one count** ([`shared-run.ts`](backend/src/shared/shared-run.ts)). Before, 452 losers ran the same two queries 452 times. A buyer never uses a result that is older than its own failed attempt, so it gets the same answer as before. Only the reading and the tidying up are shared. Holding a ticket still locks rows in the buyer's own transaction, so this has no effect on who gets a ticket.
 - With 500 buyers, the 452 losers now have their answer within 302 to 312 ms, and the 48 winners within 174 ms.
+- **The backend opens all 20 database connections before it takes requests, and keeps them open.** Before, the pool closed a connection after 10 quiet seconds, so the first buyers after any quiet moment had to wait for new ones. This helped the first rush after a start less than I hoped: see below.
 
 What is still slow:
 
-- **The first rush after a start.** The race demo right after a fresh build gave 757 ms, then 337 ms and 364 ms. The first run pays for opening the database connections and for code that has not run before.
+- **The first rush after a start.** Over four fresh starts, the first race demo run took 557 to 739 ms. Later runs took 297 to 340 ms. Before the connections were opened at start-up, the first run took 757 to 830 ms, so opening connections was only a small part of it. My guess for the rest is code and database connections that have not done this work before, but I have not measured it.
 - **The line itself.** The time still grows with the crowd, because 500 requests share one Node.js process and 20 database connections.
 
 What I would change next, in this order:
 
 1. Run more backend copies behind PgBouncer. This shortens the line directly.
 2. Add the waiting room, so that one server never gets 500 requests in the same instant.
-3. Open the database connections at start-up and send a few warm-up requests before a new copy takes traffic.
+3. Find out what makes the first rush slow, and if it is cold code, send a few practice bookings before a new copy takes traffic.
 4. Answer "sold out" at once when the 1-second ticket count already says zero. The downside: a buyer could be told "sold out" up to a second before a released ticket comes back.
 
 ### Users around the world

@@ -358,7 +358,9 @@ a.concert-card:hover {
 
 .back-link {
   display: inline-block;
-  margin-bottom: 0.5rem;
+  /* The padding makes the link tall enough to tap. */
+  margin-bottom: 0.25rem;
+  padding-block: 0.25rem;
   color: var(--accent);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -382,7 +384,8 @@ a.concert-card:hover {
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 350px;
+  /* The order panel narrows on a small tablet, so the tier text keeps a readable width. */
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 36vw, 350px);
   gap: 1.25rem 2rem;
   align-items: start;
 }
@@ -1050,6 +1053,8 @@ a.concert-card:hover {
 
   .site-header > div {
     flex-wrap: wrap;
+    /* A small gap keeps the brand and the user control on one row at 320px. */
+    column-gap: 0.5rem;
     padding-block: 0.5rem;
   }
 

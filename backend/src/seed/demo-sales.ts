@@ -124,10 +124,13 @@ async function takeTier(
   tx: Tx,
   { bookingId, eventId, status, tier, quantity }: TierToTake,
 ): Promise<number> {
+  // The tickets are chosen once, in a CTE. Inside `WHERE id IN (...)` the database may run the
+  // LIMIT query again for every ticket, and then it takes more tickets than the limit.
   const taken = await tx.query(
-    `UPDATE tickets SET status = $1, booking_id = $2 WHERE id IN (
+    `WITH chosen AS MATERIALIZED (
        SELECT id FROM tickets WHERE event_id = $3 AND tier_code = $4 AND status = 'available'
-       ORDER BY row_label, seat_no LIMIT $5 FOR UPDATE SKIP LOCKED)`,
+       ORDER BY row_label, seat_no LIMIT $5 FOR UPDATE SKIP LOCKED)
+     UPDATE tickets SET status = $1, booking_id = $2 FROM chosen WHERE tickets.id = chosen.id`,
     [status === 'confirmed' ? 'sold' : 'held', bookingId, eventId, tier, quantity],
   );
   if (!taken.rowCount) return 0;

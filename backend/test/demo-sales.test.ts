@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { releaseExpired } from '../src/modules/booking/index.js';
 import { seedDemoSales } from '../src/seed/demo-sales.js';
+import { createPool } from '../src/shared/db.js';
 import { countRows, hold, resetDb, testConfig, testPool } from './helpers.js';
 
 /** What is left of a concert, as [available, held] for VIP, Front Row and GA. */
@@ -28,6 +29,23 @@ describe('demo sales', () => {
   it('adds concerts that are sold out, nearly sold out, all reserved and partly reserved', async () => {
     await expectDemoStock();
     expect(await stockOf('Neon Nights Live')).toEqual([[20, 0], [50, 0], [500, 0]]);
+  });
+
+  it('takes the same tickets when the database joins tables with a nested loop', async () => {
+    await resetDb();
+    // With this plan the database reads the list of chosen tickets once for every ticket.
+    const settings = ['hashjoin', 'mergejoin', 'material', 'hashagg', 'sort']
+      .map((name) => `-c enable_${name}=off`)
+      .join(' ');
+    const pool = createPool({
+      databaseUrl: `${testConfig.databaseUrl}?options=${encodeURIComponent(settings)}`,
+    });
+    try {
+      await seedDemoSales(pool);
+    } finally {
+      await pool.end();
+    }
+    await expectDemoStock();
   });
 
   it('records the same tickets and money as the bookings', async () => {

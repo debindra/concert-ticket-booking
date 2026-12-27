@@ -118,12 +118,12 @@ Tickets held                48
 Told "sold out" or "busy"   452
 Unexpected errors           0
 Tickets given out twice     0
-95% of answers within       830 ms
+95% of answers within       757 ms
 
 PASSED: no ticket was double-booked.
 ```
 
-I ran it three times right after a fresh build and no ticket was given out twice. 95% of the answers came back within 830 ms, 776 ms and 566 ms. This is a hard test: all 500 requests hit one server at the same instant. [Where the time goes](#where-the-time-goes-in-a-rush) explains these numbers.
+I ran it three times right after a fresh build and no ticket was given out twice. 95% of the answers came back within 757 ms on the first run, then 337 ms and 364 ms. This is a hard test: all 500 requests hit one server at the same instant. [Where the time goes](#where-the-time-goes-in-a-rush) explains these numbers.
 
 ## How a booking works
 
@@ -193,7 +193,7 @@ The design does not change, only the number of copies. Postgres stays the one pl
 
 - **Viewing tickets** is most of the traffic. 50,000 people refreshing every 5 seconds is about 10,000 requests per second. A CDN can answer nearly all of them, because the ticket counts can be cached for 1 second. The backend already sends the right cache headers and has its own 1-second cache, so each backend copy asks the database about once per second per concert.
 - **Booking** is much smaller. If all 50,000 people book within one minute, that is about 830 bookings per second.
-  - A booking with no waiting took 33 to 97 ms on my laptop (measured, see below). If it uses a database connection for about 30 ms, 830 bookings per second keep about 25 connections busy. Buyers who lose cost more than buyers who win, so I would plan for about 100 connections.
+  - A booking with no waiting took about 25 ms on my laptop (measured, see below). If it uses a database connection for about 30 ms, 830 bookings per second keep about 25 connections busy. Buyers who lose cost more than buyers who win, so I would plan for about 100 connections.
   - Each backend copy has a pool of 20 connections. I would run 5 to 10 copies, since the backend keeps no important data in memory, and put a connection pooler such as PgBouncer in front of Postgres so that adding copies does not add database connections without limit.
 - **The background jobs run in every backend copy.** That is safe today. The job that ends old holds uses `SKIP LOCKED`, so each hold is ended by one copy. The job that finishes interrupted payments repeats the charge with the same payment ID, so the buyer is charged once. With many copies this is repeated work, so I would move both jobs to one small worker with a spare.
 - **One very popular tier is the hard case.** With `SKIP LOCKED`, each buyer has to pass over the tickets that other buyers have locked at that moment. With a few hundred buyers on one tier this is cheap. With tens of thousands it is not, and almost all of them would lose anyway. So very popular concerts need a waiting room that lets people in a few hundred at a time. I would also add rate limits per user and per address.
@@ -201,29 +201,38 @@ The design does not change, only the number of copies. Postgres stays the one pl
 
 ### Where the time goes in a rush
 
-I measured this on my laptop by sending different numbers of buyers at the same moment for the same 48 Front Row tickets. Each row is the range of two runs.
+I measured this on my laptop by sending different numbers of buyers at the same moment for the same 48 Front Row tickets. Each cell is the range of two runs. The first version of the code was too slow for buyers who lose, so I changed it. The table shows both.
 
-| Buyers at once | 95% of answers within |
-|---|---|
-| 20 | 33 to 97 ms |
-| 100 | 141 to 218 ms |
-| 250 | 244 to 337 ms |
-| 500 | 399 to 459 ms |
+| Buyers at once | 95% of answers within, before | After the change |
+|---|---|---|
+| 20 | 33 to 97 ms | 25 to 26 ms |
+| 100 | 141 to 218 ms | 123 to 148 ms |
+| 250 | 244 to 337 ms | 194 to 237 ms |
+| 500 | 399 to 459 ms | 301 to 311 ms |
 
-What this shows:
+What the first measurement showed:
 
-- **The work for one booking is small.** With 20 buyers nobody waits, because there are 20 database connections, and the answer comes in under 100 ms.
-- **The rest is waiting for a database connection.** To check this, I added timers to the booking code for a short time, ran the backend on my laptop and sent 500 buyers four times. A buyer who lost spent 336 to 359 ms in the booking code on average. Of that, 183 to 270 ms was waiting for one of the 20 connections before a transaction could start. With 20 buyers that wait was 0 ms and the whole booking took 38 ms.
-- **Buyers who lose wait longest.** With 500 buyers, the 48 winners had their answer within 163 to 214 ms. The 452 who were told "sold out" needed 399 to 459 ms. A winner needs a connection twice. A loser needs one four times: to read the prices, to try the booking, to release any holds that have run out, and to count again. The last two make sure it does not say "sold out" while tickets are about to come back. Each time, the loser waits in line again. In a rush most buyers lose, so they decide the 95% number.
+- **The work for one booking is small.** With 20 buyers nobody waits, because there are 20 database connections.
+- **The rest was waiting for a database connection.** To check this, I added timers to the booking code for a short time and sent 500 buyers four times. A buyer who lost spent 336 to 359 ms in the booking code on average. Of that, 183 to 270 ms was waiting for one of the 20 connections before a transaction could start. With 20 buyers that wait was 0 ms.
+- **Buyers who lose waited longest.** A winner needs a connection twice. A loser needed one four times: to read the prices, to try the booking, to release any holds that have run out, and to count again. The last two make sure it does not say "sold out" while tickets are about to come back. Each time, the loser waited in line again. Those two steps took 146 to 170 ms per loser, and in a rush most buyers lose, so they decide the 95% number.
 - **The retry pauses played no part.** The backend pauses 20 to 50 ms and tries again only when tickets exist but other buyers have them locked. In these runs that never happened: every request got its answer on the first try.
-- **The first seconds after a start are slower.** The race demo right after a fresh build gave 566 to 830 ms, before the connections and the code were warmed up.
 
-What I would change, in this order:
+What I changed:
+
+- **Buyers who fail at the same moment now share one release and one count** ([`shared-run.ts`](backend/src/shared/shared-run.ts)). Before, 452 losers ran the same two queries 452 times. A buyer never uses a result that is older than its own failed attempt, so it gets the same answer as before. Only the reading and the tidying up are shared. Holding a ticket still locks rows in the buyer's own transaction, so this has no effect on who gets a ticket.
+- With 500 buyers, the 452 losers now have their answer within 302 to 312 ms, and the 48 winners within 174 ms.
+
+What is still slow:
+
+- **The first rush after a start.** The race demo right after a fresh build gave 757 ms, then 337 ms and 364 ms. The first run pays for opening the database connections and for code that has not run before.
+- **The line itself.** The time still grows with the crowd, because 500 requests share one Node.js process and 20 database connections.
+
+What I would change next, in this order:
 
 1. Run more backend copies behind PgBouncer. This shortens the line directly.
 2. Add the waiting room, so that one server never gets 500 requests in the same instant.
-3. Make losing cheaper. In one rush, 452 buyers each released old holds and counted again, and those two steps took 146 to 170 ms per loser. Buyers who lose at the same moment could share one release and one count. The backend could also answer "sold out" at once when the 1-second ticket count already says zero. The downside of that: a buyer could be told "sold out" up to a second before a released ticket comes back.
-4. Open the database connections at start-up and send a few warm-up requests before a new copy takes traffic.
+3. Open the database connections at start-up and send a few warm-up requests before a new copy takes traffic.
+4. Answer "sold out" at once when the 1-second ticket count already says zero. The downside: a buyer could be told "sold out" up to a second before a released ticket comes back.
 
 ### Users around the world
 
@@ -265,7 +274,7 @@ The one thing I would never trade for availability is the single owner per ticke
 - Payment happens after the hold, and no locks are kept while waiting for the payment provider.
 - For someone far away, I expect about 250 ms for the network and 50 ms for the server and database. That leaves about 200 ms to spare.
 
-A sudden rush on one server can go over 500 ms, as the race demo shows. The cause is waiting in line, not slow queries: see [Where the time goes](#where-the-time-goes-in-a-rush). More servers and the waiting room are there to handle that. I would run a proper load test before trusting these numbers.
+A sudden rush on one server can go over 500 ms, as the first race demo run after a start shows. The cause is waiting in line, not slow queries: see [Where the time goes](#where-the-time-goes-in-a-rush). More servers and the waiting room are there to handle that. I would run a proper load test before trusting these numbers.
 
 ## API
 
